@@ -35,6 +35,7 @@ import type {
   PickJobFolderResult,
   ReaderSpeechState,
   ReaderVoice,
+  RemoveJobReviewNoteInput,
   RenameJobInput,
   SendJobMessageInput,
   SetArchivedInput,
@@ -75,6 +76,7 @@ export interface JobsApi {
   requestSafePause(jobId: string): Promise<JobDetail>;
   cancelSafePause(jobId: string): Promise<JobDetail>;
   answerPermission(input: AnswerJobPermissionInput): Promise<JobDetail>;
+  removeReviewNote(input: RemoveJobReviewNoteInput): Promise<JobDetail>;
   cancelQuotaWait(jobId: string): Promise<JobDetail>;
   decideApproval(input: DecideJobApprovalInput): Promise<JobDetail>;
   setExecutionMode(input: SetJobExecutionModeInput): Promise<JobDetail>;

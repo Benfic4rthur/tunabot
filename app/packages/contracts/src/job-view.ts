@@ -21,14 +21,14 @@ export const PIPELINE_STAGES: readonly StageDescriptor[] = [
     id: "claude_implement",
     stepNumber: 2,
     shortLabel: "Implementação",
-    title: "Implementação e testes",
+    title: "Implementação",
     workflowRole: "implement",
   },
   {
     id: "antigravity_review",
     stepNumber: 3,
     shortLabel: "Revisão",
-    title: "Revisão e regressões",
+    title: "Revisão e testes",
     workflowRole: "review",
   },
   {

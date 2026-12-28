@@ -59,7 +59,7 @@ const REVIEW_VERDICT_RULE =
   'Escreva "Veredicto: Correções necessárias" só se houver defeito que o usuário vai sentir no uso normal: algo pedido que não funciona, algo que funcionava e quebrou, travamento, perda de dados ou falha de segurança. Detalhe leve, melhoria e caso raro não pedem outra rodada: escreva "Veredicto: Aprovado" e liste em "Ressalvas leves", um por linha.';
 
 const EVALUATE_TEST_RULE =
-  "Você avalia o que a revisão já testou: não rode testes, não abra o programa e não refaça a revisão. Leia o parecer e, se precisar, só o trecho do código ligado a um achado.";
+  "Você avalia o que a revisão já testou: não rode testes, não abra o programa e não refaça a revisão. Seu papel é decidir certo em duas direções: não abrir rodada por bobagem e não deixar passar coisa grave. Leia o parecer inteiro e, no código, só o trecho ligado a cada achado. Confira a gravidade você mesmo, sem confiar no rótulo da revisão: um defeito grave pode ter sido listado como ressalva leve, e um detalhe pode ter sido chamado de grave. Se esta rodada tinha uma lista de correções, confira se cada item foi resolvido. Veja também o que a revisão disse que ficou sem testar.";
 
 export type JobReviewScope = "full" | "fixes" | "adjustment";
 
@@ -87,6 +87,8 @@ export interface JobStageContext {
   round: number;
   /** This round only fixes what the last review found; a request from the user gets the full review. */
   reviewScope?: JobReviewScope;
+  /** Light notes already kept for later. */
+  reviewNotes?: string[];
   stageRole: JobWorkflowRole;
   providerId: AgentProviderId;
   providerLabel: string;
@@ -158,6 +160,8 @@ export interface GptEvaluateStageOutput {
   implementEffortReason?: string | null;
   implementKeepReason?: string | null;
   pendingIssues?: string[];
+  /** Light details kept as notes instead of opening another round. */
+  lightNotes?: string[];
 }
 
 export interface GitHubPublishStageOutput {
@@ -842,14 +846,14 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     ctx.recordAction(
       ctx.providerId,
       ctx.round <= 1
-        ? `Delegando implementação e testes para ${ctx.providerLabel} (rodada ${ctx.round} de ${ctx.job.maxRevisionRounds}: primeira implementação do plano aprovado)`
+        ? `Delegando implementação para ${ctx.providerLabel} (rodada ${ctx.round} de ${ctx.job.maxRevisionRounds}: primeira implementação do plano aprovado)`
         : `Delegando correções para ${ctx.providerLabel} (rodada ${ctx.round} de ${ctx.job.maxRevisionRounds}: corrigir o que a revisão apontou e testar de novo)`,
       `Executando na pasta ${ctx.projectPath}`,
       { providerId: ctx.providerId, round: ctx.round },
     );
     const correctionBlock =
       ctx.correctionNotes.length > 0
-        ? `\nCorreções obrigatórias solicitadas na avaliação da revisão:\n${ctx.correctionNotes.join("\n")}`
+        ? `\nCorreções obrigatórias solicitadas na avaliação da revisão:\n${ctx.correctionNotes.at(-1)}`
         : "";
     const repoHint = ctx.job.githubRepoFullName
       ? `Repositório GitHub vinculado: https://github.com/${ctx.job.githubRepoFullName}. NÃO execute git push ainda — aguarde a aprovação final do usuário.`
@@ -857,7 +861,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     const reply = await this.#invoke(
       ctx,
       [
-        `Você está atuando no papel de Implementação e Testes (${ctx.providerLabel}) para o trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
+        `Você está atuando no papel de Implementação (${ctx.providerLabel}) para o trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
         `Pasta local: ${ctx.projectPath}`,
         repoHint,
         `Tarefa: ${ctx.job.taskDescription}`,
@@ -873,7 +877,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     const gitFiles = await readGitChangedFiles(ctx.projectPath);
     const failedHint = /\b(fail|failed|falhou|erro nos testes)\b/iu.test(reply);
     return {
-      summary: reply.trim() || `Implementação e testes concluídos por ${ctx.providerLabel} (rodada ${ctx.round}).`,
+      summary: reply.trim() || `Implementação concluída por ${ctx.providerLabel} (rodada ${ctx.round}).`,
       changedFiles:
         gitFiles.length > 0
           ? gitFiles
@@ -899,7 +903,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
   async runAntigravityReview(ctx: JobStageContext): Promise<AntigravityReviewStageOutput> {
     ctx.recordAction(
       ctx.providerId,
-      `Enviando código para revisão e busca de regressões com ${ctx.providerLabel} (rodada ${ctx.round})`,
+      `Enviando código para revisão e testes com ${ctx.providerLabel} (rodada ${ctx.round})`,
       `Verificando regressões em ${ctx.projectPath}`,
       { providerId: ctx.providerId, round: ctx.round },
     );
@@ -908,10 +912,14 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     const reply = await this.#invoke(
       ctx,
       [
-        `Você está atuando no papel de Revisão e Busca de Regressões (${ctx.providerLabel}) do trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
+        `Você está atuando no papel de Revisão e testes (${ctx.providerLabel}) do trabalho ${ctx.job.id} no projeto "${ctx.projectName}".`,
         `Pasta local: ${ctx.projectPath}`,
         `Tarefa: ${ctx.job.taskDescription}`,
         `Arquivos alterados:\n${changedSummary || "(verificar git diff na pasta)"}`,
+        ctx.reviewScope !== "full" && ctx.correctionNotes.length > 0
+          ? `Correções pedidas para esta rodada. Confira cada uma e diga, item por item, se foi resolvida:\n${ctx.correctionNotes.at(-1)}`
+          : "",
+        keptNotes(ctx),
         implementation ? `Resposta de quem implementou:\n${implementation}` : "",
         `Revise o código e procure regressões. Envie breves atualizações de progresso em português conforme concluir cada parte relevante da revisão. Responda claramente com "Veredicto: Aprovado" ou "Veredicto: Correções necessárias" seguido dos achados.`,
       ].join("\n"),
@@ -948,7 +956,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     const escalationPromptLines =
       ctx.round < ctx.job.maxRevisionRounds
         ? [
-            `Outra rodada custa franquia e tempo do usuário. Peça correções só para defeito que ele vai sentir no uso normal: algo pedido que não funciona, algo que funcionava e quebrou, travamento, perda de dados ou falha de segurança. Se a revisão aprovou e só sobraram detalhes leves ou casos raros, não abra outra rodada: inicie com "Decisão: Pronto para aprovação", escreva na linha seguinte "Pendências: Sim" e liste logo abaixo cada um, um item por linha começando com "- ", em português simples: o problema, o que o usuário vai notar e se é leve. Quem decide se corrige é ele. Se não sobrou nada, escreva "Pendências: Nenhuma".`,
+            `Outra rodada custa franquia e tempo do usuário. Peça correções só para defeito que ele vai sentir no uso normal: algo pedido que não funciona, algo que funcionava e quebrou, travamento, perda de dados ou falha de segurança. Um defeito desses sempre pede correção, mesmo que só aconteça às vezes ou que a revisão tenha aprovado. Na dúvida se é grave, leia o código e decida pelo que o usuário perde. Se só sobraram detalhes leves, não abra outra rodada, mesmo que a revisão tenha pedido correções: inicie com "Decisão: Pronto para aprovação" e escreva na linha seguinte "Pendências: Nenhuma".`,
             `Se pedir correções, junte todos os defeitos numa lista só, inclusive os leves, para resolver tudo de uma vez.`,
             `A próxima revisão confere só as correções, então o normal é manter o esforço dela.`,
             `Se solicitar correções, avalie de forma contextual (sem depender apenas de número de arquivos, linhas ou achados) se a próxima auditoria de ${reviewerLabel} deve aumentar o nível de esforço em 1 grau.`,
@@ -961,7 +969,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
           ]
         : [
             `Esta é a última rodada automática: não haverá outra correção depois da sua resposta. Confira cada ponto que a revisão levantou e inicie com "Decisão: Pronto para aprovação", mesmo que tenha sobrado problema.`,
-            `Na linha seguinte escreva "Pendências: Nenhuma" se nada ficou sem solução, ou "Pendências: Sim". Se for Sim, liste logo abaixo só o que ficou sem solução, um item por linha começando com "- ", em português simples: o problema, o que o usuário vai notar e se é grave ou leve. Não diga que está tudo certo se houver pendência.`,
+            `Na linha seguinte escreva "Pendências: Nenhuma" se nada ficou sem solução, ou "Pendências: Sim". Se for Sim, liste logo abaixo só os defeitos que ficaram sem solução e o usuário vai sentir no uso normal, um item por linha começando com "- ", em português simples: o problema, e o que o usuário vai notar. Detalhe leve não entra aqui, vai em "Notas". Não diga que está tudo certo se houver pendência.`,
           ];
     const reply = await this.#invoke(
       ctx,
@@ -969,15 +977,22 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         `Você está atuando no papel de Avaliação da Revisão (${ctx.providerLabel}) na rodada ${ctx.round}/${ctx.job.maxRevisionRounds}.`,
         `Tarefa: ${ctx.job.taskDescription}`,
         `Revisão feita por ${reviewerLabel} (${ctx.latestReview?.verdict ?? "unknown"}):\n${ctx.latestReview?.summary ?? ""}`,
+        ctx.correctionNotes.length > 0
+          ? `Correções que tinham sido pedidas para esta rodada:\n${ctx.correctionNotes.at(-1)}`
+          : "",
+        keptNotes(ctx),
         `Se houver correções necessárias e ainda restarem rodadas, inicie sua resposta com "Decisão: Solicitar correções" e liste as correções para ${implementerLabel}.`,
         ...escalationPromptLines,
+        `Quando a decisão for "Pronto para aprovação", guarde cada detalhe leve que sobrou como nota, para o usuário resolver quando quiser: escreva uma linha só com "Notas:" e liste logo abaixo, um por linha começando com "- ", em português simples, dizendo onde fica e o que está errado. Cada nota precisa ser entendida sozinha, sem ler este parecer. Se não sobrou nenhum, escreva "Notas: Nenhuma". Defeito grave nunca vira nota.`,
         `Caso contrário, inicie com "Decisão: Pronto para aprovação" e escreva o resumo final em português para aprovação do usuário.`,
-      ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n"),
     );
     const wantsCorrection =
       ctx.round < ctx.job.maxRevisionRounds &&
       (/DECIS[ÃA]O:\s*SOLICITAR[\s_]+CORRE[ÇC][ÕO]ES/iu.test(reply) ||
-        ctx.latestReview?.verdict === "changes_requested");
+        (ctx.latestReview?.verdict === "changes_requested" && !clearedByEvaluator(reply)));
     const escalationDecision = parseReviewEscalationDecision(reply);
     const cleanReply = normalizeProtocolMarkers(reply);
     if (wantsCorrection) {
@@ -997,6 +1012,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     return {
       decision: "ready_for_approval",
       pendingIssues: parsePendingIssues(reply, ctx.latestReview?.verdict === "changes_requested"),
+      lightNotes: parseLightNotes(reply),
       summary:
         cleanReply.trim() || `${ctx.providerLabel} aprovou a revisão e preparou a entrega para sua aprovação final.`,
       correctionPrompt: null,
@@ -1174,20 +1190,48 @@ export function parseImplementEffortReason(reply: string): string | null {
   return raises ? reason : null;
 }
 
+const plain = (line: string) => line.replace(/[*`_#]/gu, "").trim();
+
+function listAfter(lines: readonly string[]): string[] {
+  const items: string[] = [];
+  for (const line of lines) {
+    const item = /^(?:[-*•]|\d+[.)])\s+(.+)$/u.exec(line)?.[1];
+    if (item) items.push(item.replace(/\*\*|`/gu, "").trim());
+    else if (line && items.length > 0) break;
+  }
+  return items;
+}
+
+function keptNotes(ctx: JobStageContext): string {
+  return ctx.reviewNotes?.length
+    ? `Notas leves já guardadas de revisões anteriores. O usuário decide quando corrigir: não teste, não peça correção e não liste de novo.\n${ctx.reviewNotes.map((note) => `- ${note}`).join("\n")}`
+    : "";
+}
+
+/** The evaluator read the findings and stated that nothing serious is left. */
+function clearedByEvaluator(reply: string): boolean {
+  const lines = reply.split(/\r?\n/u).map(plain);
+  return (
+    lines.some((line) => /^DECIS[ÃA]O\s*:\s*PRONTO[\s_]+PARA[\s_]+APROVA[ÇC][ÃA]O/iu.test(line)) &&
+    lines.some((line) => /^PEND[ÊE]NCIAS\s*:\s*NENHUMA\b/iu.test(line)) &&
+    parseLightNotes(reply).length > 0
+  );
+}
+
+export function parseLightNotes(reply: string): string[] {
+  const lines = reply.split(/\r?\n/u).map((line) => line.trim());
+  const at = lines.findIndex((line) => /^NOTAS\s*:$/iu.test(plain(line)));
+  return at < 0 ? [] : listAfter(lines.slice(at + 1));
+}
+
 export function parsePendingIssues(reply: string, reviewAskedChanges: boolean): string[] {
   const lines = reply.split(/\r?\n/u).map((line) => line.trim());
-  const plain = (line: string) => line.replace(/[*`_#]/gu, "").trim();
   const at = lines.findIndex((line) => /^PEND[ÊE]NCIAS\s*:/iu.test(plain(line)));
   const answer = plain(lines[at] ?? "").replace(/^PEND[ÊE]NCIAS\s*:\s*/iu, "");
   if (at >= 0 && /^(?:nenhuma?|n[ãa]o)\b/iu.test(answer)) return [];
   const asksChanges = /DECIS[ÃA]O:\s*SOLICITAR[\s_]+CORRE[ÇC][ÕO]ES/iu.test(plain(reply));
   if (at < 0) return reviewAskedChanges || asksChanges ? [UNLISTED_PENDING_ISSUE] : [];
-  const issues: string[] = [];
-  for (const line of lines.slice(at + 1)) {
-    const item = /^(?:[-*•]|\d+[.)])\s+(.+)$/u.exec(line)?.[1];
-    if (item) issues.push(item.replace(/\*\*|`/gu, "").trim());
-    else if (line && issues.length > 0) break;
-  }
+  const issues = listAfter(lines.slice(at + 1));
   return issues.length > 0 ? issues : [UNLISTED_PENDING_ISSUE];
 }
 

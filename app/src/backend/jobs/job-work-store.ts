@@ -21,7 +21,7 @@ import {
   type ProjectKnowledge,
   type ProjectKnowledgeSection,
 } from "@openbot/contracts/ipc-job-work";
-import type { JobStageId, JobStatus } from "@openbot/contracts/ipc-jobs";
+import type { JobReviewNote, JobStageId, JobStatus } from "@openbot/contracts/ipc-jobs";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { type ParsedJson, parseJsonText } from "./job-git";
 
@@ -43,6 +43,7 @@ export interface JobFlowRecord {
 }
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS job_review_notes(id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, text TEXT NOT NULL, round INTEGER NOT NULL, created_at TEXT NOT NULL, closed_at TEXT);
 CREATE TABLE IF NOT EXISTS job_reviewed_trees(approval_id TEXT PRIMARY KEY REFERENCES job_approvals(id) ON DELETE CASCADE, branch_id TEXT NOT NULL, tree_sha TEXT NOT NULL, parent_sha TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS job_publish_grants (job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE, branch_id TEXT NOT NULL, approval_id TEXT NOT NULL, strategy TEXT NOT NULL, revision TEXT);
 CREATE TABLE IF NOT EXISTS project_memory_state(project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, paths TEXT NOT NULL);
@@ -275,6 +276,34 @@ export class JobWorkStore {
 
   #run(sql: string, ...params: SQLInputValue[]): void {
     this.#db.prepare(sql).run(...params);
+  }
+
+  /** Open notes of the job and of every other job of the same project. */
+  openReviewNotes(jobId: string): JobReviewNote[] {
+    return this.#all(
+      `SELECT n.id, n.text, n.round, n.created_at FROM job_review_notes n JOIN jobs j ON j.id = n.job_id
+       WHERE n.closed_at IS NULL AND (n.job_id = ? OR j.project_id = (SELECT project_id FROM jobs WHERE id = ?))
+       ORDER BY n.rowid`,
+      jobId,
+      jobId,
+    ).map((row) => ({
+      id: String(row.id),
+      text: String(row.text),
+      round: Number(row.round),
+      createdAt: String(row.created_at),
+    }));
+  }
+
+  addReviewNotes(jobId: string, round: number, texts: readonly string[], now: string): void {
+    const known = new Set(this.openReviewNotes(jobId).map((note) => note.text));
+    for (const text of new Set(texts)) {
+      if (known.has(text)) continue;
+      this.#run("INSERT INTO job_review_notes VALUES(?,?,?,?,?,NULL)", randomUUID(), jobId, text, round, now);
+    }
+  }
+
+  closeReviewNote(noteId: string, now: string): void {
+    this.#run("UPDATE job_review_notes SET closed_at = ? WHERE id = ? AND closed_at IS NULL", now, noteId);
   }
 
   renameProject(projectId: string, name: string, now: string): void {

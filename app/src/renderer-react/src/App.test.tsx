@@ -187,7 +187,7 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
           .map((option) => option.textContent),
       ).toEqual(["GPT (Codex)", "Claude Code", "Antigravity"]);
       fireEvent.change(planSelect, { target: { value: "claude" } });
-      fireEvent.change(screen.getByLabelText("Implementação e testes"), { target: { value: "codex" } });
+      fireEvent.change(screen.getByLabelText("Implementação"), { target: { value: "codex" } });
       await waitFor(() => {
         const stages = screen.getByRole("navigation", { name: "Etapas do trabalho" });
         expect(within(stages).getByTitle(/Planejamento · Claude Code/u)).toBeInTheDocument();
@@ -655,7 +655,7 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       expect(screen.getByText(/Início bloqueado/)).toBeInTheDocument();
       expect(confirmStartButton()).toBeDisabled();
 
-      fireEvent.change(screen.getByLabelText("Revisão e busca de regressões"), { target: { value: "claude" } });
+      fireEvent.change(screen.getByLabelText("Revisão e testes"), { target: { value: "claude" } });
       await waitFor(() => {
         expect(screen.queryByText(/Início bloqueado/)).not.toBeInTheDocument();
         expect(confirmStartButton()).toBeEnabled();

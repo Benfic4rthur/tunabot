@@ -12,6 +12,7 @@ import {
   parseListJobsInput,
   parseOnboardingSource,
   parsePickJobFolderInput,
+  parseRemoveJobReviewNoteInput,
   parseRenameJobInput,
   parseSendJobMessageInput,
   parseSetArchivedInput,
@@ -152,6 +153,7 @@ export function jobIpcHandlers({
       requestSafePause: payloadHandler(parseJobId, (jobId) => jobs.requestSafePause(jobId)),
       cancelSafePause: payloadHandler(parseJobId, (jobId) => jobs.cancelSafePause(jobId)),
       answerPermission: payloadHandler(parseAnswerJobPermissionInput, (input) => jobs.answerPermission(input)),
+      removeReviewNote: payloadHandler(parseRemoveJobReviewNoteInput, (input) => jobs.removeReviewNote(input)),
       cancelQuotaWait: payloadHandler(parseJobId, (jobId) => jobs.cancelQuotaWait(jobId)),
       pickOnboardingFolder: payloadHandler(
         (value) => {

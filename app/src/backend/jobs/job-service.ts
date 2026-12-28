@@ -69,6 +69,7 @@ import {
   normalizeRoleModelConfigs,
   parseQuotaHandoff,
   pickLatestProviderModel,
+  type RemoveJobReviewNoteInput,
   type RenameJobInput,
   type ReviewEffortEscalationRecord,
   roleForStage,
@@ -243,8 +244,8 @@ const DIRECT_FOLDER_RULE =
 
 export const WORKFLOW_ROLE_LABELS: Record<JobWorkflowRole, string> = {
   plan: "Coordenação e planejamento",
-  implement: "Implementação e testes",
-  review: "Revisão e busca de regressões",
+  implement: "Implementação",
+  review: "Revisão e testes",
   evaluate: "Avaliação da revisão",
 };
 
@@ -588,6 +589,7 @@ export class JobService {
       permission: job.status === "running" ? this.permission(jobId) : null,
       answeringMessages: this.#answers.get(jobId)?.waiting ?? 0,
       quotaWait: this.#quotaWait(job),
+      reviewNotes: this.#work.openReviewNotes(jobId),
       work: this.#workInfo(job),
     };
   }
@@ -1565,7 +1567,7 @@ export class JobService {
         title: `Plano aprovado — enviado para ${implementerLabel}`,
         body: note
           ? `Plano aprovado e enviado para implementação (${implementerLabel}). Observação: ${note}`
-          : `Plano aprovado. Enviando instruções para ${implementerLabel} iniciar a implementação e os testes.`,
+          : `Plano aprovado. Enviando instruções para ${implementerLabel} iniciar a implementação.`,
         metadata: {
           planApproved: true,
           note,
@@ -1847,6 +1849,7 @@ export class JobService {
 
     this.db.transaction(() => {
       this.db.resolveApproval(pending.id, "changes_requested", adjustmentNote, now);
+      this.#closeRequestedNotes(job.id, adjustmentNote, now);
       this.db.updateJob(job.id, {
         status: "running",
         currentStage: "claude_implement",
@@ -1874,7 +1877,7 @@ export class JobService {
         actor: evaluatorId,
         stage: "gpt_evaluate",
         title: `${evaluatorLabel} iniciou rodada ${nextRound} de ajustes`,
-        body: `Encaminhando seu feedback para ${implementerLabel} (Implementação e testes), seguido de nova revisão com ${reviewerLabel}.`,
+        body: `Encaminhando seu feedback para ${implementerLabel} (Implementação), seguido de nova revisão com ${reviewerLabel}.`,
         metadata: {
           nextRound,
           feedback: adjustmentNote,
@@ -2236,6 +2239,7 @@ export class JobService {
       metadata: { followUp: true, task: text, executionMode: job.executionMode },
       createdAt: now,
     });
+    this.#closeRequestedNotes(job.id, text, now);
     return true;
   }
 
@@ -2546,7 +2550,10 @@ export class JobService {
     signal: AbortSignal,
   ): Promise<void> {
     let stage: JobStageId = startStage;
-    const correctionNotes = [...initialCorrections];
+    const correctionNotes =
+      initialCorrections.length > 0 || startStage === "gpt_plan"
+        ? [...initialCorrections]
+        : this.#openCorrections(jobId);
 
     try {
       let firstPass = true;
@@ -2592,6 +2599,7 @@ export class JobService {
             protectedWorkspace,
             round: job.revisionRound,
             reviewScope: this.#reviewScope(jobId),
+            reviewNotes: this.#work.openReviewNotes(jobId).map((note) => note.text),
             stageRole,
             providerId,
             providerLabel: jobProviderDisplayName(providerId),
@@ -2714,7 +2722,7 @@ export class JobService {
             kind: "stage_started",
             actor: ctx.providerId,
             stage: "claude_implement",
-            title: `Etapa 2 · Implementação e testes (${ctx.providerLabel} · rodada ${job.revisionRound})`,
+            title: `Etapa 2 · Implementação (${ctx.providerLabel} · rodada ${job.revisionRound})`,
             body:
               correctionNotes.length > 0
                 ? `${ctx.providerLabel} aplicando correções e reexecutando testes em ${job.projectName}.`
@@ -2817,7 +2825,7 @@ export class JobService {
             kind: "stage_started",
             actor: ctx.providerId,
             stage: "antigravity_review",
-            title: `Etapa 3 · Revisão e busca de regressões (${ctx.providerLabel} · rodada ${job.revisionRound})`,
+            title: `Etapa 3 · Revisão e testes (${ctx.providerLabel} · rodada ${job.revisionRound})`,
             body: `${ctx.providerLabel} inspecionando alterações e riscos de regressão na pasta ${job.projectPath}.`,
             metadata: {
               stageRunId: run.id,
@@ -3006,6 +3014,7 @@ export class JobService {
           if (signal.aborted || this.#disposed) return;
           this.db.transaction(() => {
             this.db.finishStageRun(run.id, "completed", result.summary, doneAt);
+            this.#work.addReviewNotes(jobId, job.revisionRound, result.lightNotes ?? [], doneAt);
             const approval = this.db.createApproval({
               jobId,
               title:
@@ -4189,14 +4198,27 @@ export class JobService {
     return this.getJob(job.id);
   }
 
-  /** The full suite runs once per request; later rounds check only what they changed. */
-  #reviewScope(jobId: string): JobReviewScope {
-    const opened = this.db
+  #roundOpening(jobId: string): JobTimelineEvent | undefined {
+    return this.db
       .listTimelineEvents(jobId)
       .findLast(
         (event) =>
           event.metadata.nextRound !== undefined || event.metadata.followUp === true || event.stage === "gpt_plan",
       );
+  }
+
+  /** What this round has to fix, so a job resumed halfway does not lose the list. */
+  #openCorrections(jobId: string): string[] {
+    if (this.#reviewScope(jobId) === "full") return [];
+    const opened = this.#roundOpening(jobId);
+    const feedback = opened?.metadata.feedback;
+    const list = typeof feedback === "string" ? feedback : opened?.body;
+    return list ? [list] : [];
+  }
+
+  /** The full suite runs once per request; later rounds check only what they changed. */
+  #reviewScope(jobId: string): JobReviewScope {
+    const opened = this.#roundOpening(jobId);
     if (opened?.metadata.nextRound === undefined || opened.metadata.followUp === true) return "full";
     return opened.metadata.decision === "request_corrections" ? "fixes" : "adjustment";
   }
@@ -5188,6 +5210,20 @@ export class JobService {
     return this.getJob(jobId);
   }
 
+  removeReviewNote({ jobId, noteId }: RemoveJobReviewNoteInput): JobDetail {
+    this.#requireJob(jobId);
+    if (this.#work.openReviewNotes(jobId).some((note) => note.id === noteId))
+      this.#work.closeReviewNote(noteId, this.#now());
+    this.#emit({ type: "job-updated", jobId });
+    return this.getJob(jobId);
+  }
+
+  /** A note leaves the list once the user asks for it; if it is not solved, the next review lists it again. */
+  #closeRequestedNotes(jobId: string, request: string, now: string): void {
+    for (const note of this.#work.openReviewNotes(jobId))
+      if (request.includes(note.text)) this.#work.closeReviewNote(note.id, now);
+  }
+
   async answerPermission({ jobId, permissionId, allow }: AnswerJobPermissionInput): Promise<JobDetail> {
     const job = this.#requireJob(jobId);
     const asked = this.#permissions.get(jobId)?.find((entry) => entry.id === permissionId);
@@ -5836,9 +5872,9 @@ export function stageDisplayName(stage: JobStageId) {
     case "gpt_plan":
       return "Coordenação e planejamento";
     case "claude_implement":
-      return "Implementação e testes";
+      return "Implementação";
     case "antigravity_review":
-      return "Revisão e busca de regressões";
+      return "Revisão e testes";
     case "gpt_evaluate":
       return "Avaliação da revisão";
     case "user_approval":

@@ -104,6 +104,7 @@ import { PreviewPanel } from "./PreviewPanel";
 import { PrivateUpdatesDialog } from "./PrivateUpdatesDialog";
 import { RenameJobDialog } from "./RenameJobDialog";
 import { ReplyActions } from "./ReplyActions";
+import { ReviewNotesCard } from "./ReviewNotesCard";
 import { RoadmapCard } from "./RoadmapCard";
 import { TestWindowStrip } from "./TestWindowStrip";
 import { TimelineItem } from "./TimelineItem";
@@ -338,6 +339,7 @@ export function JobWorkspacePage({
   const dictationSendMode = useDictationSendMode();
   const composerForm = useRef<HTMLFormElement>(null);
   const [changeModeFor, setChangeModeFor] = useState<string | null>(null);
+  const approvalNoteRef = useRef<HTMLTextAreaElement>(null);
   const [improvingFor, setImprovingFor] = useState<string | null>(null);
   const [autoSendNonce, setAutoSendNonce] = useState(0);
   const dictation = useDictation((text) => setComposerText(dictationBase.current + text), {
@@ -787,6 +789,19 @@ export function JobWorkspacePage({
     setChangeModeFor(null);
     setNextInNewBranch(false);
   }
+
+  const fixReviewNotes = isAwaitingApproval
+    ? (text: string) => {
+        setApprovalNote((note) => (note.trim() ? `${note.trimEnd()}\n\n${text}` : text));
+        approvalNoteRef.current?.focus();
+      }
+    : canImprove || (isFinished && !isLockedApprovedCreation && !publishing && job.jobKind !== "onboarding")
+      ? (text: string) => {
+          if (canImprove) setImprovingFor(job.id);
+          setComposerText((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+          composerTextareaRef.current?.focus();
+        }
+      : undefined;
 
   const workerId = job.roleAssignments[workingRole(job) ?? "implement"];
   const cannotSend =
@@ -1806,7 +1821,8 @@ export function JobWorkspacePage({
                   </div>
 
                   <textarea
-                    rows={2}
+                    ref={approvalNoteRef}
+                    rows={approvalNote.includes("\n") ? 6 : 2}
                     value={approvalNote}
                     onChange={(event) => setApprovalNote(event.target.value)}
                     placeholder="Observação opcional ou ajuste desejado"
@@ -1916,6 +1932,15 @@ export function JobWorkspacePage({
                     )}
                   </div>
                 </section>
+              )}
+
+              {!isPreStart && onWorkAction && (
+                <ReviewNotesCard
+                  notes={detail.reviewNotes ?? []}
+                  busy={busy}
+                  onFix={fixReviewNotes}
+                  onRemove={(noteId) => onWorkAction((api) => api.removeReviewNote({ jobId: job.id, noteId }))}
+                />
               )}
 
               {!isPreStart && onWorkAction && (

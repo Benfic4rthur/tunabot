@@ -25,13 +25,13 @@ export const ROLE_META: ReadonlyArray<{
   },
   {
     role: "implement",
-    title: "Implementação e testes",
-    description: "Aplica alterações no código e executa a suíte de testes.",
+    title: "Implementação",
+    description: "Altera o código e confere só o que mudou.",
   },
   {
     role: "review",
-    title: "Revisão e busca de regressões",
-    description: "Revisa diffs, aponta bugs e procura possíveis regressões.",
+    title: "Revisão e testes",
+    description: "Faz o teste completo, aponta defeitos e procura regressões.",
   },
   {
     role: "evaluate",

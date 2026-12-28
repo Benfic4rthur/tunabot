@@ -8,8 +8,8 @@ const EARLIER_ANSWERS = 4;
 
 const STAGE_WORK: Readonly<Record<JobStageId, string>> = {
   gpt_plan: "planejamento",
-  claude_implement: "implementação e testes",
-  antigravity_review: "revisão e busca de regressões",
+  claude_implement: "implementação",
+  antigravity_review: "revisão e testes",
   gpt_evaluate: "avaliação da revisão",
   user_approval: "aprovação do usuário",
 };

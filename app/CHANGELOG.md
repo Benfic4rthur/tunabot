@@ -6,6 +6,22 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.6] - 2026-12-28
+
+### Added
+
+- **Notas da revisão:** detalhe leve não abre rodada e não se perde. Ele fica guardado no projeto, em um cartão com **Corrigir todas** e a opção de remover cada nota. As revisões seguintes já sabem dessas notas e não testam nem listam de novo.
+
+### Changed
+
+- **Avaliação mais certeira:** quem avalia confere a gravidade de cada achado no código. Defeito grave volta para correção mesmo que a revisão tenha chamado de leve, e um detalhe não abre rodada mesmo que a revisão tenha pedido.
+- **Nomes das etapas:** agora são **Implementação** e **Revisão e testes**, porque o teste completo é feito na revisão.
+
+### Fixed
+
+- **Correções conferidas uma por uma:** quem revisa e quem avalia agora recebem a lista do que foi pedido na rodada e dizem se cada item foi resolvido.
+- **Pausa no meio de uma correção:** a lista do que corrigir continua valendo quando o trabalho é retomado.
+
 ## [0.113.5] - 2026-12-28
 
 ### Changed

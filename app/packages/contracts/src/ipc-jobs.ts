@@ -461,6 +461,19 @@ export interface AnswerJobPermissionInput {
   allow: boolean;
 }
 
+/** A light detail the evaluation kept for later instead of opening another round. */
+export interface JobReviewNote {
+  id: string;
+  text: string;
+  round: number;
+  createdAt: string;
+}
+
+export interface RemoveJobReviewNoteInput {
+  jobId: string;
+  noteId: string;
+}
+
 export interface JobDetail {
   job: JobSummary;
   project: JobProjectSummary | null;
@@ -483,6 +496,8 @@ export interface JobDetail {
   permission?: JobPermission | null;
   answeringMessages?: number;
   quotaWait?: JobQuotaWait | null;
+  /** Open notes of the whole project. */
+  reviewNotes?: JobReviewNote[];
   work?: JobWorkInfo;
 }
 
@@ -942,6 +957,14 @@ export function parseListJobsInput(value: unknown): ListJobsInput | undefined {
   const record = requireRecord(value, "ListJobsInput");
   return {
     projectId: optionalString(record.projectId, "projectId"),
+  };
+}
+
+export function parseRemoveJobReviewNoteInput(value: unknown): RemoveJobReviewNoteInput {
+  const record = requireRecord(value, "RemoveJobReviewNoteInput");
+  return {
+    jobId: requireNonEmptyString(record.jobId, "jobId"),
+    noteId: requireNonEmptyString(record.noteId, "noteId"),
   };
 }
 

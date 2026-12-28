@@ -42,6 +42,7 @@ import {
   OpenBotLiveStageExecutor,
   parseImplementEffortReason,
   parseImplementKeepReason,
+  parseLightNotes,
   parseNothingToDoReply,
   parsePendingIssues,
   parseReviewEscalationDecision,
@@ -1080,6 +1081,75 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     expect(parsePendingIssues("Decisão: Solicitar correções", false)).toHaveLength(1);
     expect(parsePendingIssues("Decisão: Pronto para aprovação", false)).toEqual([]);
   });
+
+  it("guarda detalhe leve como nota, devolve defeito grave e não perde a lista de correções", async () => {
+    expect(parseLightNotes("**Notas:**\n- Botão **torto**\n\nResumo: ok\n- outro")).toEqual(["Botão torto"]);
+    expect(parseLightNotes("Notas: Nenhuma\n- Testes passaram")).toEqual([]);
+    const ready = "Decisão: Pronto para aprovação\nPendências: Nenhuma\nNotas:\n- Ajuda: a sombra do botão está torta.";
+    const replies: Record<string, string[]> = {
+      review: ["Veredicto: Correções necessárias. Falta salvar.", "Veredicto: Correções necessárias. Sombra torta."],
+      evaluate: ["Decisão: Solicitar correções\n1. O jogo não salva.", ready],
+    };
+    const prompts: Record<string, string[]> = { implement: [], review: [], evaluate: [] };
+    const base = new LocalSandboxStageExecutor({ stepDelayMs: 0 });
+    let stopSecondFix = true;
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        base.getProviderAvailability().map(({ providerId, label }) => ({
+          id: providerId,
+          displayName: label,
+          state: "available" as const,
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role, prompt }) => {
+        if (role === "plan") return { agentId: role, replyText: "Plano pronto." };
+        prompts[role]?.push(prompt);
+        if (role === "implement" && prompts.implement?.length === 2 && stopSecondFix) {
+          stopSecondFix = false;
+          throw new Error("Falhou no meio.");
+        }
+        return { agentId: role, replyText: replies[role]?.shift() ?? (role === "evaluate" ? ready : "Feito.") };
+      },
+    });
+    const env = createTempWorkspace();
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor, worktreeRoot: join(env.root, "copias") });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Criar o jogo" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job.status).toBe("failed");
+      service.resumeJob(jobId);
+      await service.waitForIdle(jobId);
+
+      expect(prompts.implement?.at(-1)).toContain("O jogo não salva.");
+      expect(prompts.review).toHaveLength(2);
+      expect(prompts.review?.at(-1)).toContain("O jogo não salva.");
+      const waiting = service.getJob(jobId);
+      expect(waiting.job).toMatchObject({ status: "awaiting_approval", revisionRound: 2 });
+      expect(pendingIssues(waiting)).toEqual([]);
+      const text = "Ajuda: a sombra do botão está torta.";
+      expect(waiting.reviewNotes?.map((note) => note.text)).toEqual([text]);
+
+      service.decideApproval({ jobId, approved: false, note: "Mude a cor do menu." });
+      await service.waitForIdle(jobId);
+      expect(prompts.implement?.at(-1)).not.toContain(text);
+      expect(prompts.review?.at(-1)).toContain(`não liste de novo.\n- ${text}`);
+      expect(service.getJob(jobId).reviewNotes).toHaveLength(1);
+
+      replies.evaluate = ["Decisão: Pronto para aprovação\nPendências: Nenhuma\nNotas:\n- Outra nota."];
+      service.decideApproval({ jobId, approved: false, note: `Corrija:\n- ${text}` });
+      await service.waitForIdle(jobId);
+      const left = service.getJob(jobId).reviewNotes ?? [];
+      expect(left.map((note) => note.text)).toEqual(["Outra nota."]);
+      expect(service.removeReviewNote({ jobId, noteId: left[0]?.id ?? "" }).reviewNotes).toEqual([]);
+    } finally {
+      await service.dispose();
+    }
+  }, 60_000);
 
   it("avisa o que ficou pendente quando as rodadas acabam e leva isso para os ajustes", async () => {
     const env = createTempWorkspace();

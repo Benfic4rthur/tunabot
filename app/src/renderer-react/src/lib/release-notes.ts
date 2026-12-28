@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.6",
+    date: "28/12/2026",
+    items: [
+      "Detalhes leves viram notas guardadas no projeto. Você corrige todas de uma vez quando quiser, ou remove.",
+      "Defeito grave sempre volta para correção, e cada item corrigido é conferido um por um.",
+      "Pausar no meio de uma correção não perde mais a lista do que corrigir.",
+      "As etapas agora se chamam Implementação e Revisão e testes.",
+    ],
+  },
+  {
     version: "0.113.5",
     date: "28/12/2026",
     items: [

@@ -110,16 +110,16 @@ TunaBot is a personal, noncommercial derivative of [OpenBot](https://github.com/
 Every job pauses before execution until you explicitly confirm the task description, local folder, optional GitHub repository, and assigned agents:
 
 1. **Coordination and planning** — aligns task & local folder via the OS dialog, investigates the project, and writes a plan.
-2. **Implementation and tests** — applies the plan and executes tests.
-3. **Review and regression check** — inspects changes and searches for bugs or regressions.
-4. **Review evaluation** — evaluates findings, triggers fix rounds when needed, or submits the result for approval.
+2. **Implementation** — applies the plan and checks by script only what changed.
+3. **Review and tests** — runs the full suite once, opens the program and looks for bugs or regressions. Correction rounds test only what changed.
+4. **Review evaluation** — reads the report without testing again. Defects you would notice go back for fixes; light details become notes kept in the project, to fix whenever you want.
 5. **Final approval (+ optional GitHub publish)** — pauses durably until you approve, request adjustments, or approve and let the agent safely publish to your linked GitHub repository.
 
 | Stage role | Default agent | Configurable? |
 | --- | --- | --- |
 | Coordination and planning | **GPT (`codex`)** | Yes (globally & per job) |
-| Implementation and tests | **Claude (`claude`)** | Yes (globally & per job) |
-| Review and regression check | **Antigravity (`antigravity`)** | Yes (globally & per job) |
+| Implementation | **Claude (`claude`)** | Yes (globally & per job) |
+| Review and tests | **Antigravity (`antigravity`)** | Yes (globally & per job) |
 | Review evaluation | **GPT (`codex`)** | Yes (globally & per job) |
 
 ### Working on existing projects (including as a collaborator)
@@ -202,16 +202,16 @@ O TunaBot é uma derivação pessoal e não comercial do [OpenBot](https://githu
 Todo trabalho fica pausado antes de iniciar até você confirmar a tarefa, a pasta local, o repositório GitHub (opcional) e a equipe de agentes:
 
 1. **Coordenação e planejamento** — alinha tarefa e pasta local pelo seletor do sistema, investiga o projeto e monta o plano.
-2. **Implementação e testes** — aplica o plano e roda os testes.
-3. **Revisão e busca de regressões** — analisa diffs e procura bugs ou regressões.
-4. **Avaliação da revisão** — avalia os achados e solicita rodadas de correção quando necessário, ou libera para sua aprovação.
+2. **Implementação** — aplica o plano e confere por script só o que mudou.
+3. **Revisão e testes** — roda a bateria completa uma vez, abre o programa e procura bugs ou regressões. Nas rodadas de correção, testa só o que mudou.
+4. **Avaliação da revisão** — lê o parecer, sem testar de novo. Defeito que você sentiria no uso volta para correção; detalhe leve vira nota guardada no projeto, para corrigir quando quiser.
 5. **Aprovação final (+ envio opcional ao GitHub)** — pausa até você aprovar localmente, pedir ajustes ou aprovar e autorizar o agente a subir para o GitHub com autonomia e segurança.
 
 | Papel no fluxo | Agente padrão | Configurável? |
 | --- | --- | --- |
 | Coordenação e planejamento | **GPT (`codex`)** | Sim (padrão global e por trabalho) |
-| Implementação e testes | **Claude (`claude`)** | Sim (padrão global e por trabalho) |
-| Revisão e busca de regressões | **Antigravity (`antigravity`)** | Sim (padrão global e por trabalho) |
+| Implementação | **Claude (`claude`)** | Sim (padrão global e por trabalho) |
+| Revisão e testes | **Antigravity (`antigravity`)** | Sim (padrão global e por trabalho) |
 | Avaliação da revisão | **GPT (`codex`)** | Sim (padrão global e por trabalho) |
 
 ### Trabalhar em projetos existentes (inclusive como colaborador)
