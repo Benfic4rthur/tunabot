@@ -6,6 +6,18 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.7] - 2026-12-28
+
+### Changed
+
+- **Corrigir com escolha:** na aprovação, o botão **Corrigir** abre a lista do que a revisão achou, com tudo marcado. Dá para desmarcar um por um ou todos, e o trabalho só começa ao enviar. O que ficar desmarcado vai para as notas da revisão.
+- **Pedir mudança:** quando a revisão não deixou nenhum problema, este botão abre um campo para descrever o que mudar. Aprovar continua ao lado.
+- **Aprovar com problemas na lista:** eles não se perdem, ficam guardados nas notas da revisão.
+
+### Fixed
+
+- **Falta de teste não é defeito:** o que só ficou sem testar não entra mais na lista de problemas para corrigir.
+
 ## [0.113.6] - 2026-12-28
 
 ### Added

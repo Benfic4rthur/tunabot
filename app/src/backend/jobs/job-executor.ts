@@ -983,7 +983,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         keptNotes(ctx),
         `Se houver correções necessárias e ainda restarem rodadas, inicie sua resposta com "Decisão: Solicitar correções" e liste as correções para ${implementerLabel}.`,
         ...escalationPromptLines,
-        `Quando a decisão for "Pronto para aprovação", guarde cada detalhe leve que sobrou como nota, para o usuário resolver quando quiser: escreva uma linha só com "Notas:" e liste logo abaixo, um por linha começando com "- ", em português simples, dizendo onde fica e o que está errado. Cada nota precisa ser entendida sozinha, sem ler este parecer. Se não sobrou nenhum, escreva "Notas: Nenhuma". Defeito grave nunca vira nota.`,
+        `Quando a decisão for "Pronto para aprovação", guarde cada detalhe leve que sobrou como nota, para o usuário resolver quando quiser: escreva uma linha só com "Notas:" e liste logo abaixo, um por linha começando com "- ", em português simples, dizendo onde fica e o que está errado. Cada nota precisa ser entendida sozinha, sem ler este parecer. Se não sobrou nenhum, escreva "Notas: Nenhuma". Defeito grave nunca vira nota. O que só ficou sem testar não é defeito: não peça correção por isso e não ponha em "Pendências" nem em "Notas"; diga no resumo, em uma linha "Sem testar:".`,
         `Caso contrário, inicie com "Decisão: Pronto para aprovação" e escreva o resumo final em português para aprovação do usuário.`,
       ]
         .filter(Boolean)

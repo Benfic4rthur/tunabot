@@ -227,9 +227,11 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
       expect(screen.getAllByRole("article", { name: "Relatório da revisão" }).length).toBeGreaterThan(0);
       expect(screen.getAllByRole("article", { name: "Pedido de aprovação" }).length).toBeGreaterThan(0);
 
-      fireEvent.change(screen.getByPlaceholderText("Observação opcional ou ajuste desejado"), {
-        target: { value: "Tudo conferido, aprovado!" },
-      });
+      fireEvent.click(screen.getByRole("button", { name: "Pedir mudança" }));
+      expect(screen.getByLabelText("O que você quer mudar?")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Aprovar resultado" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(screen.getByRole("status", { name: "Status do trabalho" })).not.toHaveTextContent("Aprovado");
       fireEvent.click(screen.getByRole("button", { name: "Aprovar resultado" }));
 
       await waitFor(() => {

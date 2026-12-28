@@ -620,6 +620,8 @@ export interface DecideJobApprovalInput {
   jobId: string;
   approved: boolean;
   note?: string;
+  /** What the user picked to fix. Missing means everything the review left. */
+  issues?: string[];
   publishToGitHub?: boolean;
   githubRepoFullName?: string | null;
   githubRepoPrivate?: boolean | null;
@@ -1092,6 +1094,9 @@ export function parseDecideJobApprovalInput(value: unknown): DecideJobApprovalIn
     jobId: requireNonEmptyString(record.jobId, "jobId"),
     approved: record.approved,
     note: optionalString(record.note, "note"),
+    ...(Array.isArray(record.issues)
+      ? { issues: record.issues.map((issue) => requireNonEmptyString(issue, "issues")) }
+      : {}),
     publishToGitHub: record.publishToGitHub,
     githubRepoFullName: optionalNullableRepoName(record.githubRepoFullName, "githubRepoFullName"),
     githubRepoPrivate: optionalNullableBoolean(record.githubRepoPrivate, "githubRepoPrivate"),

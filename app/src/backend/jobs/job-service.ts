@@ -85,7 +85,7 @@ import {
   splitJobMessageAttachments,
   workingRole,
 } from "@openbot/contracts/ipc-jobs";
-import { pendingIssues, pendingIssuesLabel, promptNote } from "@openbot/contracts/job-view";
+import { pendingIssues, pendingIssuesLabel, promptNote, UNLISTED_PENDING_ISSUE } from "@openbot/contracts/job-view";
 import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import {
@@ -1173,7 +1173,7 @@ export class JobService {
           title: `${coordinatorLabel} registrou sua observação`,
           body:
             job.status === "awaiting_approval"
-              ? "Anotado. Os agentes só recebem esta observação se você clicar em Solicitar ajustes."
+              ? "Anotado. Os agentes só recebem esta observação se você clicar em Corrigir ou em Pedir mudança."
               : "Anotado. Os agentes recebem esta observação quando você retomar o trabalho.",
           metadata: { providerId: coordinatorId, providerLabel: coordinatorLabel },
           createdAt: now,
@@ -1745,6 +1745,7 @@ export class JobService {
     }
     const now = this.#now();
     const note = input.note?.trim() || null;
+    const unresolved = pendingIssues(this.getJob(job.id)).filter((issue) => issue !== UNLISTED_PENDING_ISSUE);
 
     if (input.approved) {
       const targetRepo = input.githubRepoFullName !== undefined ? input.githubRepoFullName : job.githubRepoFullName;
@@ -1781,6 +1782,7 @@ export class JobService {
 
       this.db.transaction(() => {
         this.db.resolveApproval(pending.id, "approved", note, now);
+        this.#work.addReviewNotes(job.id, job.revisionRound, unresolved, now);
         if (!shouldPublish) this.#roadmaps.finishStage(job.projectId, job.id, now);
         this.db.db.prepare("DELETE FROM job_publish_grants WHERE job_id=?").run(job.id);
         if (shouldPublish && managed && taskBranch && policy)
@@ -1835,11 +1837,13 @@ export class JobService {
     }
 
     const nextRound = job.revisionRound + 1;
-    const leftover = pendingIssues(this.getJob(job.id));
+    const leftover = input.issues ?? pendingIssues(this.getJob(job.id));
     const adjustmentNote = [
       note ?? "Ajustes solicitados pelo usuário na etapa de aprovação final.",
       ...(leftover.length > 0
-        ? [`Corrija o que ficou pendente na rodada anterior:\n${leftover.map((issue) => `- ${issue}`).join("\n")}`]
+        ? [
+            `${input.issues ? "Corrija só estes itens, que o usuário escolheu. Os outros problemas da revisão ficam para depois" : "Corrija o que ficou pendente na rodada anterior"}:\n${leftover.map((issue) => `- ${issue}`).join("\n")}`,
+          ]
         : []),
     ].join("\n\n");
     const evaluatorId = job.roleAssignments.evaluate;
@@ -1849,6 +1853,12 @@ export class JobService {
 
     this.db.transaction(() => {
       this.db.resolveApproval(pending.id, "changes_requested", adjustmentNote, now);
+      this.#work.addReviewNotes(
+        job.id,
+        job.revisionRound,
+        unresolved.filter((issue) => !leftover.includes(issue)),
+        now,
+      );
       this.#closeRequestedNotes(job.id, adjustmentNote, now);
       this.db.updateJob(job.id, {
         status: "running",

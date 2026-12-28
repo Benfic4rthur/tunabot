@@ -910,7 +910,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         expect(prompt).not.toContain("Por que abriu um monte de janela?");
       }
       const late = service.sendMessage({ jobId, text: "Tudo certo." });
-      expect(late.timeline.at(-1)?.body).toContain("Solicitar ajustes");
+      expect(late.timeline.at(-1)?.body).toContain("Pedir mudança");
 
       service.decideApproval({ jobId, approved: true });
       service.sendMessage({ jobId, text: "Outro pedido." });
@@ -1145,7 +1145,17 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       await service.waitForIdle(jobId);
       const left = service.getJob(jobId).reviewNotes ?? [];
       expect(left.map((note) => note.text)).toEqual(["Outra nota."]);
-      expect(service.removeReviewNote({ jobId, noteId: left[0]?.id ?? "" }).reviewNotes).toEqual([]);
+      service.db.db
+        .prepare("UPDATE job_timeline_events SET metadata_json = json_set(metadata_json, '$.pendingIssues', json(?))")
+        .run(JSON.stringify(["O mapa vira.", "O som falha."]));
+      service.decideApproval({ jobId, approved: false, issues: ["O mapa vira."] });
+      await service.waitForIdle(jobId);
+      expect(prompts.implement?.at(-1)).toContain("O mapa vira.");
+      expect(prompts.implement?.at(-1)).not.toContain("O som falha.");
+      expect(service.getJob(jobId).reviewNotes?.map((note) => note.text)).toContain("O som falha.");
+      expect(
+        service.removeReviewNote({ jobId, noteId: left[0]?.id ?? "" }).reviewNotes?.map((note) => note.text),
+      ).not.toContain("Outra nota.");
     } finally {
       await service.dispose();
     }

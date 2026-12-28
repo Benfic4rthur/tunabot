@@ -77,6 +77,7 @@ import { formatRoleRuntimeSummary, jobStatusMeta, providerLabel, stageLabel } fr
 import { formatTokens, usageForTimelineEvent } from "../lib/usage-format";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentRoleConfig, findUnavailableAssignedRoles } from "./AgentRoleConfig";
+import { ApprovalFixPanel } from "./ApprovalFixPanel";
 import { DeleteJobDialog } from "./DeleteJobDialog";
 import { ForceResumeDialog } from "./ForceResumeDialog";
 import { GitHubMark, GitHubRepoPicker } from "./GitHubRepoPicker";
@@ -157,6 +158,7 @@ interface JobWorkspacePageProps {
   onDecideApproval: (input: {
     approved: boolean;
     note?: string;
+    issues?: string[];
     publishToGitHub?: boolean;
     githubRepoFullName?: string | null;
     githubRepoPrivate?: boolean | null;
@@ -339,7 +341,6 @@ export function JobWorkspacePage({
   const dictationSendMode = useDictationSendMode();
   const composerForm = useRef<HTMLFormElement>(null);
   const [changeModeFor, setChangeModeFor] = useState<string | null>(null);
-  const approvalNoteRef = useRef<HTMLTextAreaElement>(null);
   const [improvingFor, setImprovingFor] = useState<string | null>(null);
   const [autoSendNonce, setAutoSendNonce] = useState(0);
   const dictation = useDictation((text) => setComposerText(dictationBase.current + text), {
@@ -373,7 +374,7 @@ export function JobWorkspacePage({
   const [maintenanceTitle, setMaintenanceTitle] = useState("");
   const [nextInNewBranch, setNextInNewBranch] = useState(false);
   const [maintenanceTitleEdited, setMaintenanceTitleEdited] = useState(false);
-  const [approvalNote, setApprovalNote] = useState("");
+  const [fixingApproval, setFixingApproval] = useState<{ id: string; withNotes: boolean } | null>(null);
   const [filter, setFilter] = useState<TimelineFilter>("conversation");
   const [renamingJob, setRenamingJob] = useState(false);
   const [titleDraft, setTitleDraft] = useState(job.title);
@@ -790,18 +791,16 @@ export function JobWorkspacePage({
     setNextInNewBranch(false);
   }
 
-  const fixReviewNotes = isAwaitingApproval
-    ? (text: string) => {
-        setApprovalNote((note) => (note.trim() ? `${note.trimEnd()}\n\n${text}` : text));
-        approvalNoteRef.current?.focus();
-      }
-    : canImprove || (isFinished && !isLockedApprovedCreation && !publishing && job.jobKind !== "onboarding")
+  const fixReviewNotes =
+    canImprove || (isFinished && !isLockedApprovedCreation && !publishing && job.jobKind !== "onboarding")
       ? (text: string) => {
           if (canImprove) setImprovingFor(job.id);
           setComposerText((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
           composerTextareaRef.current?.focus();
         }
-      : undefined;
+      : isAwaitingApproval && pendingApproval
+        ? () => setFixingApproval({ id: pendingApproval.id, withNotes: true })
+        : undefined;
 
   const workerId = job.roleAssignments[workingRole(job) ?? "implement"];
   const cannotSend =
@@ -1757,7 +1756,7 @@ export function JobWorkspacePage({
                     <CheckCircle2 className="h-5 w-5" />
                     <h2 className="text-sm font-medium">{pendingApproval.title}</h2>
                   </div>
-                  {leftover.length > 0 && (
+                  {leftover.length > 0 && fixingApproval?.id !== pendingApproval.id && (
                     <div
                       role="alert"
                       className="mt-3 rounded-xl border border-amber-400/40 bg-amber-400/[0.08] p-3.5 text-amber-50"
@@ -1774,8 +1773,8 @@ export function JobWorkspacePage({
                         ))}
                       </ul>
                       <p className="mt-2.5 text-xs leading-relaxed text-amber-100/90">
-                        Se aprovar, a entrega segue assim. Para corrigir, clique em Solicitar ajustes e começa mais uma
-                        rodada.
+                        Clique em Corrigir para escolher o que arrumar. Se aprovar assim, eles ficam guardados nas notas
+                        da revisão.
                       </p>
                     </div>
                   )}
@@ -1819,15 +1818,6 @@ export function JobWorkspacePage({
                       />
                     </div>
                   </div>
-
-                  <textarea
-                    ref={approvalNoteRef}
-                    rows={approvalNote.includes("\n") ? 6 : 2}
-                    value={approvalNote}
-                    onChange={(event) => setApprovalNote(event.target.value)}
-                    placeholder="Observação opcional ou ajuste desejado"
-                    className="mt-3 w-full rounded-xl border border-white/[0.1] bg-[#111214] px-3.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-teal-400 focus:outline-none"
-                  />
 
                   {(stageNumber > 0 || improvement) && (
                     <p className="mt-3 text-xs leading-relaxed text-zinc-300">
@@ -1876,61 +1866,76 @@ export function JobWorkspacePage({
                     </p>
                   )}
 
-                  <div className="mt-3 flex flex-wrap justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        onDecideApproval({ approved: false, note: approvalNote.trim() || undefined });
-                        setApprovalNote("");
-                      }}
-                      className="rounded-xl border border-white/[0.12] bg-[#1d1f24] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-[#262930] disabled:opacity-50"
-                    >
-                      Solicitar ajustes
-                    </button>
-                    {!stageGoesToGitHub && (
+                  {fixingApproval?.id === pendingApproval.id && (
+                    <ApprovalFixPanel
+                      key={`${pendingApproval.id}:${fixingApproval.withNotes}`}
+                      issues={
+                        fixingApproval.withNotes
+                          ? [...leftover, ...(detail.reviewNotes ?? []).map((note) => note.text)]
+                          : leftover
+                      }
+                      busy={busy}
+                      onCancel={() => setFixingApproval(null)}
+                      onFix={(issues) => onDecideApproval({ approved: false, issues })}
+                      onAsk={(note) => onDecideApproval({ approved: false, note })}
+                    />
+                  )}
+
+                  {fixingApproval?.id !== pendingApproval.id && (
+                    <div className="mt-3 flex flex-wrap justify-end gap-2">
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
-                          onDecideApproval({
-                            approved: true,
-                            note: approvalNote.trim() || undefined,
-                            publishToGitHub: false,
-                          });
-                          setApprovalNote("");
-                        }}
+                        onClick={() => setFixingApproval({ id: pendingApproval.id, withNotes: false })}
                         className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                          job.githubRepoFullName
-                            ? "border border-white/[0.14] bg-[#1d1f24] text-zinc-100 hover:bg-[#262930]"
-                            : "bg-[#f3f4f6] text-[#111214] hover:bg-white"
+                          leftover.length > 0
+                            ? "bg-teal-300 text-zinc-950 hover:bg-teal-200"
+                            : "border border-white/[0.12] bg-[#1d1f24] text-zinc-200 hover:bg-[#262930]"
                         }`}
                       >
-                        <Check className="h-4 w-4" />
-                        {canPublish ? "Aprovar apenas localmente" : "Aprovar resultado"}
+                        {leftover.length > 0 ? <Wrench className="h-4 w-4" /> : <PencilLine className="h-4 w-4" />}
+                        {leftover.length > 0 ? "Corrigir" : "Pedir mudança"}
                       </button>
-                    )}
-                    {canPublish && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          onDecideApproval({
-                            approved: true,
-                            note: approvalNote.trim() || undefined,
-                            publishToGitHub: true,
-                            githubRepoFullName: job.githubRepoFullName,
-                            githubRepoPrivate: job.githubRepoPrivate,
-                          });
-                          setApprovalNote("");
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
-                      >
-                        <Upload className="h-4 w-4" />
-                        Aprovar e subir no GitHub
-                      </button>
-                    )}
-                  </div>
+                      {!stageGoesToGitHub && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            onDecideApproval({
+                              approved: true,
+                              publishToGitHub: false,
+                            });
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                            job.githubRepoFullName
+                              ? "border border-white/[0.14] bg-[#1d1f24] text-zinc-100 hover:bg-[#262930]"
+                              : "bg-[#f3f4f6] text-[#111214] hover:bg-white"
+                          }`}
+                        >
+                          <Check className="h-4 w-4" />
+                          {canPublish ? "Aprovar apenas localmente" : "Aprovar resultado"}
+                        </button>
+                      )}
+                      {canPublish && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            onDecideApproval({
+                              approved: true,
+                              publishToGitHub: true,
+                              githubRepoFullName: job.githubRepoFullName,
+                              githubRepoPrivate: job.githubRepoPrivate,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#f3f4f6] px-4 py-2 text-xs font-semibold text-[#111214] hover:bg-white disabled:opacity-50"
+                        >
+                          <Upload className="h-4 w-4" />
+                          Aprovar e subir no GitHub
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </section>
               )}
 
@@ -2090,7 +2095,7 @@ export function JobWorkspacePage({
                       {publishing
                         ? "Publicando no GitHub…"
                         : isAwaitingApproval
-                          ? "Sua vez de aprovar ou solicitar ajustes"
+                          ? "Sua vez de decidir: corrigir ou aprovar"
                           : isAwaitingPlanApproval
                             ? `Alinhe o plano com ${coordinatorLabel} ou aprove acima`
                             : isInterrupted
@@ -2244,7 +2249,7 @@ export function JobWorkspacePage({
                           : isPreStart
                             ? "Preencha o formulário acima e clique em Iniciar Onboarding."
                             : isAwaitingApproval
-                              ? "Para mudar o resultado, descreva o ajuste acima e clique em Solicitar ajustes."
+                              ? `Para mudar o resultado, use ${leftover.length > 0 ? "Corrigir" : "Pedir mudança"} no cartão acima.`
                               : job.status === "running"
                                 ? changeMode
                                   ? `Vai direto para ${jobProviderDisplayName(workerId)}, que está trabalhando, sem pausar.`

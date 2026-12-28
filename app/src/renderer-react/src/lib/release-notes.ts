@@ -6,6 +6,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.7",
+    date: "28/12/2026",
+    items: [
+      "O botão Corrigir abre a lista de problemas para você marcar o que quer arrumar. Nada começa antes de você enviar.",
+      "Quando não sobra problema, o botão vira Pedir mudança, e aprovar continua ao lado.",
+      "O que você não mandar corrigir fica guardado nas notas da revisão.",
+      "O que só ficou sem testar não aparece mais como defeito.",
+    ],
+  },
+  {
     version: "0.113.6",
     date: "28/12/2026",
     items: [

@@ -938,6 +938,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                       jobId: activeJob.job.id,
                       approved: input.approved,
                       note: input.note,
+                      issues: input.issues,
                       publishToGitHub: input.publishToGitHub,
                       githubRepoFullName: input.githubRepoFullName,
                       githubRepoPrivate: input.githubRepoPrivate,
