@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.9] - 2026-12-28
+
+### Changed
+
+- **Notas da revisão com o projeto terminado:** o botão para corrigir continua no cartão depois que o trabalho de criação encerra. Ele abre a manutenção do projeto com as notas já escritas no pedido, e nada começa antes de você enviar.
+
 ## [0.113.8] - 2026-12-28
 
 ### Changed

@@ -70,6 +70,7 @@ import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictatio
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
 import { useJobViewMode } from "../lib/job-view-preference";
 import { resolveDesktopJobsApi } from "../lib/jobs-api";
+import { readNextRequest, writeNextRequest } from "../lib/next-request";
 import { previewUrlFor } from "../lib/preview-url";
 import { readPrivateUpdates, savePrivateUpdates } from "../lib/private-updates";
 import { prefetchReading, useReaderPlayer } from "../lib/reader-player";
@@ -170,7 +171,7 @@ interface JobWorkspacePageProps {
   onDeleteJob: () => void;
   onOpenGitHubRepo?: (fullName: string) => void;
   existingMaintenanceJob?: { id: string; title: string } | null;
-  onOpenMaintenanceJob?: (existingJobId?: string) => void;
+  onOpenMaintenanceJob?: (existingJobId?: string, request?: string) => void;
 }
 
 const DETAILS_PANEL_STORAGE_KEY = "reactbot.detailsPanelOpen";
@@ -324,8 +325,9 @@ export function JobWorkspacePage({
   const { job, stageRuns, timeline, changedFiles, testResults, reviews, approvals, providerStatus } = detail;
   const isPreStart = job.status === "awaiting_intake" || job.status === "awaiting_confirmation";
   const [composerText, setComposerText] = useState(() =>
-    isPreStart ? (readTaskDraft(job.id) ?? (job.draftTask || job.taskDescription)) : "",
+    isPreStart ? (readTaskDraft(job.id) ?? (job.draftTask || job.taskDescription)) : readNextRequest(job.id),
   );
+  useEffect(() => writeNextRequest(job.id, null), [job.id]);
   useEffect(() => {
     writeTaskDraft(job.id, isPreStart ? composerText : null);
   }, [job.id, isPreStart, composerText]);
@@ -795,12 +797,16 @@ export function JobWorkspacePage({
     canImprove || (isFinished && !isLockedApprovedCreation && !publishing && job.jobKind !== "onboarding")
       ? (text: string) => {
           if (canImprove) setImprovingFor(job.id);
-          setComposerText((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+          setComposerText((current) =>
+            current.includes(text) ? current : current.trim() ? `${current.trimEnd()}\n\n${text}` : text,
+          );
           composerTextareaRef.current?.focus();
         }
       : isAwaitingApproval && pendingApproval
         ? () => setFixingApproval({ id: pendingApproval.id, withNotes: true })
-        : undefined;
+        : isLockedApprovedCreation && !job.projectStage && onOpenMaintenanceJob
+          ? (text: string) => onOpenMaintenanceJob(existingMaintenanceJob?.id, text)
+          : undefined;
 
   const workerId = job.roleAssignments[workingRole(job) ?? "implement"];
   const cannotSend =

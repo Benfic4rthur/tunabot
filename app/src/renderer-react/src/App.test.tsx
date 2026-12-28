@@ -896,6 +896,50 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
     }
   });
 
+  it("com o projeto terminado, leva as notas guardadas para a manutenção sem enviar nada", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "tunabot-notas-"));
+    tempDirs.push(folder);
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+    try {
+      const { id } = service.createJob().job;
+      await service.confirmJobStart({ jobId: id, folderPath: folder, taskDescription: "Criar o jogo" });
+      await service.waitForIdle(id);
+      service.approveJobPlan({ jobId: id });
+      await service.waitForIdle(id);
+      service.db.db
+        .prepare("INSERT INTO job_review_notes VALUES('n1', ?, 'Menu: sombra torta.', 1, '2026-12-28', NULL)")
+        .run(id);
+      service.decideApproval({ jobId: id, approved: true });
+
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      const openCreation = async () =>
+        fireEvent.click(await screen.findByRole("heading", { name: service.getJob(id).job.title }));
+      const fixNote = async () => fireEvent.click(await screen.findByRole("button", { name: "Corrigir esta nota" }));
+      const field = () => screen.findByPlaceholderText(/Converse com o Orquestrador/);
+      const request = "Corrija estas notas guardadas das revisões:\n- Menu: sombra torta.";
+
+      await openCreation();
+      await screen.findByRole("region", { name: "Trabalho de criação encerrado" });
+      await fixNote();
+      await screen.findByRole("heading", { name: /^Manutenção/ });
+      expect(await field()).toHaveValue(request);
+      await fixNote();
+      expect(await field()).toHaveValue(request);
+
+      fireEvent.click(screen.getByRole("button", { name: "Projetos" }));
+      await openCreation();
+      await screen.findByRole("region", { name: "Trabalho de criação encerrado" });
+      await fixNote();
+      await screen.findByRole("heading", { name: /^Manutenção/ });
+      expect(await field()).toHaveValue(request);
+      const maintenance = service.listJobs().filter((job) => job.jobKind === "maintenance");
+      expect(maintenance.map((job) => job.status)).toEqual(["completed"]);
+      expect(service.getJob(id).reviewNotes).toHaveLength(1);
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("exibe rascunho na barra lateral, abre configurações dentro do trabalho e exclui com botão direito e confirmação", async () => {
     const { api, providersApi, githubApi, service } = createTestApi([]);
 

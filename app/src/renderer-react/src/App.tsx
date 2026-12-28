@@ -32,6 +32,7 @@ import {
   resolveDesktopGitHubApi,
 } from "./lib/github-api";
 import { type JobsApi, resolveDesktopJobsApi } from "./lib/jobs-api";
+import { writeNextRequest } from "./lib/next-request";
 import {
   buildProviderQuotaSummaries,
   CORE_PROVIDERS,
@@ -504,9 +505,10 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
     );
   }
 
-  function handleOpenMaintenanceFromJob(sourceJob: JobDetail["job"], existingJobId?: string) {
+  function handleOpenMaintenanceFromJob(sourceJob: JobDetail["job"], existingJobId?: string, request?: string) {
     if (!api) return;
     if (existingJobId) {
+      if (request) writeNextRequest(existingJobId, request);
       setSection("workspace");
       setActiveJobId(existingJobId);
       return;
@@ -543,6 +545,7 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
         });
       },
       (detail) => {
+        if (request) writeNextRequest(detail.job.id, request);
         setSection("workspace");
         setActiveJobId(detail.job.id);
         setActiveJob(detail);
@@ -978,7 +981,9 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                     ) ?? null)
                   : null
               }
-              onOpenMaintenanceJob={(existingJobId) => handleOpenMaintenanceFromJob(activeJob.job, existingJobId)}
+              onOpenMaintenanceJob={(existingJobId, request) =>
+                handleOpenMaintenanceFromJob(activeJob.job, existingJobId, request)
+              }
               onRenameJob={(title) =>
                 void runAction(
                   () => api.renameJob({ jobId: activeJob.job.id, title }),
