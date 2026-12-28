@@ -29,11 +29,13 @@ import {
   conversationText,
   estimateStageProgress,
   PIPELINE_STAGES,
+  ProgressPeaks,
   pendingIssues,
   pendingIssuesLabel,
   plainMarkdownPreview,
   roundProgress,
   splitAtSentence,
+  taskListProgress,
   visibleMarkdown,
 } from "@openbot/contracts/job-view";
 import {
@@ -2733,13 +2735,7 @@ const STAGE_STATE_LABELS: Record<"done" | "active" | "interrupted" | "pending", 
 
 const STAGES_GAP = 8;
 
-const progressPeaks = new Map<string, number>();
-
-function keepPeak(key: string, value: number): number {
-  const peak = Math.max(progressPeaks.get(key) ?? 0, value);
-  progressPeaks.set(key, peak);
-  return peak;
-}
+const progressPeaks = new ProgressPeaks();
 
 function AgentCrewStatus({
   jobId,
@@ -2781,18 +2777,20 @@ function AgentCrewStatus({
 
   let stageEstimate: { percent: number; hint: string } | null = null;
   let jobEstimate: { label: string; percent: number; note: string } | null = null;
-  const tasks = liveActivity?.tasks ?? null;
-  const doneTasks = tasks?.filter((task) => task.status === "completed").length ?? 0;
   if (working) {
     const raw = estimateStageProgress(activeStage, stageStartedAt, liveActivity, progress?.tokens ?? 0, nowMs);
-    const fromTasks = tasks && tasks.length > 0 ? Math.round((doneTasks / tasks.length) * 100) : null;
+    const list = taskListProgress(liveActivity);
     const stagePercent = Math.min(
       99,
-      fromTasks ?? keepPeak(`${jobId}:${activeStage ?? ""}:${stageStartedAt ?? ""}`, raw.percent),
+      progressPeaks.keep(
+        `${jobId}:${activeStage ?? ""}:${stageStartedAt ?? ""}:${list?.total ?? 0}`,
+        list?.percent ?? raw.percent,
+        list?.done,
+      ),
     );
     stageEstimate = {
       percent: stagePercent,
-      hint: fromTasks !== null ? `${doneTasks} de ${tasks?.length ?? 0} tarefas concluídas nesta etapa` : raw.hint,
+      hint: list ? `${list.done} de ${list.total} tarefas concluídas nesta etapa` : raw.hint,
     };
     const { round, percent, step, steps } = roundProgress(activeStage, revisionRound, stagePercent);
     jobEstimate = {

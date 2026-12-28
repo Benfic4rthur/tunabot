@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.11] - 2026-12-28
+
+### Changed
+
+- **Porcentagem do trabalho:** a lista de tarefas continua sendo o marco principal, mas agora o número também anda entre uma tarefa e outra, conforme o agente altera arquivos, roda comandos e testa. Antes ele ficava parado em 0% até o agente marcar a primeira tarefa. Vale para a tela do trabalho, o painel da bandeja e o celular, e o número não volta para trás quando uma tarefa é marcada.
+
 ## [0.113.10] - 2026-12-28
 
 ### Fixed

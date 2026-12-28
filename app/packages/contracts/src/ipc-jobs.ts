@@ -1341,6 +1341,7 @@ export interface JobLiveActivity {
   tasks?: JobLiveTask[] | null;
   current?: JobLiveAction | null;
   tally?: JobLiveTally | null;
+  workSinceTask?: number;
   milestone?: number | null;
 }
 

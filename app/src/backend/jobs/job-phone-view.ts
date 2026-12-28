@@ -18,10 +18,12 @@ import {
   estimateStageProgress,
   JOB_STATUS_LABELS,
   PIPELINE_STAGES,
+  ProgressPeaks,
   pendingIssues,
   pendingIssuesLabel,
   roundProgress,
   splitAtSentence,
+  taskListProgress,
   visibleMarkdown,
 } from "@openbot/contracts/job-view";
 import type {
@@ -83,7 +85,7 @@ export interface PhoneJobSource {
 export class JobPhoneView {
   readonly #source: PhoneJobSource;
   readonly #now: () => number;
-  readonly #peaks = new Map<string, number>();
+  readonly #peaks = new ProgressPeaks();
 
   constructor(source: PhoneJobSource, now: () => number = Date.now) {
     this.#source = source;
@@ -195,8 +197,7 @@ export class JobPhoneView {
   #progress(detail: JobDetail): { whole: PhoneMeter; stage: PhoneMeter } {
     const { job, liveActivity, work } = detail;
     const startedAt = detail.stageRuns.findLast((run) => run.status === "running")?.startedAt ?? null;
-    const tasks = liveActivity?.tasks ?? [];
-    const doneTasks = tasks.filter((task) => task.status === "completed").length;
+    const list = taskListProgress(liveActivity);
     const usage = detail.liveUsage;
     const estimate = estimateStageProgress(
       job.currentStage,
@@ -207,13 +208,15 @@ export class JobPhoneView {
     );
     const percent = Math.min(
       99,
-      tasks.length > 0
-        ? Math.round((doneTasks / tasks.length) * 100)
-        : this.#peak(`${job.id}:${job.currentStage ?? ""}:${startedAt ?? ""}`, estimate.percent),
+      this.#peaks.keep(
+        `${job.id}:${job.currentStage ?? ""}:${startedAt ?? ""}:${list?.total ?? 0}`,
+        list?.percent ?? estimate.percent,
+        list?.done,
+      ),
     );
     const stage = {
       percent,
-      note: tasks.length > 0 ? `${doneTasks} de ${tasks.length} tarefas concluídas` : estimate.hint,
+      note: list ? `${list.done} de ${list.total} tarefas concluídas` : estimate.hint,
     };
     const phases = work?.flow?.phases ?? [];
     const done = phases.filter((phase) => phase.state === "done").length;
@@ -228,12 +231,6 @@ export class JobPhoneView {
           phases.length > 0 ? `Fase ${Math.min(phases.length, done + 1)} de ${phases.length}` : `Rodada ${round.round}`,
       },
     };
-  }
-
-  #peak(key: string, value: number): number {
-    const peak = Math.max(this.#peaks.get(key) ?? 0, value);
-    this.#peaks.set(key, peak);
-    return peak;
   }
 }
 

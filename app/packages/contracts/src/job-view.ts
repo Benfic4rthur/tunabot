@@ -1,5 +1,14 @@
 import type { AgentReasoningEffort } from "./ipc-agent-identity";
-import type { JobAgentRole, JobDetail, JobRoleAssignments, JobStageId, JobStatus, JobWorkflowRole } from "./ipc-jobs";
+import type {
+  JobAgentRole,
+  JobDetail,
+  JobLiveActivity,
+  JobLiveTally,
+  JobRoleAssignments,
+  JobStageId,
+  JobStatus,
+  JobWorkflowRole,
+} from "./ipc-jobs";
 
 export interface StageDescriptor {
   id: JobStageId;
@@ -139,6 +148,35 @@ export function estimateStageProgress(
     percent: fallbackPercent,
     hint: "Estimativa baseada no tempo decorrido e na atividade desta etapa",
   };
+}
+
+export function workAmount(tally: JobLiveTally | null | undefined): number {
+  return tally ? tally.edits + tally.testRuns + tally.commands * 0.5 + tally.reads * 0.2 : 0;
+}
+
+/** The task list sets the milestones; work since the last one moves the number in between. */
+export function taskListProgress(
+  live: Pick<JobLiveActivity, "tasks" | "workSinceTask"> | null | undefined,
+): { percent: number; done: number; total: number } | null {
+  const tasks = live?.tasks ?? [];
+  if (tasks.length === 0) return null;
+  const done = tasks.filter((task) => task.status === "completed").length;
+  // Agents sometimes finish several tasks before ticking them, so the credit may pass one task, never half of the rest.
+  const reach = Math.min(2.5, (tasks.length - done) / 2);
+  const credit = reach * (1 - Math.exp(-(live?.workSinceTask ?? 0) / 40));
+  return { percent: Math.min(99, Math.round(((done + credit) / tasks.length) * 100)), done, total: tasks.length };
+}
+
+/** Keeps the number from going back, unless the agent reopens a finished task. */
+export class ProgressPeaks {
+  readonly #peaks = new Map<string, { percent: number; done: number }>();
+
+  keep(key: string, percent: number, done = 0): number {
+    const last = this.#peaks.get(key);
+    const peak = last && done >= last.done ? Math.max(last.percent, percent) : percent;
+    this.#peaks.set(key, { percent: peak, done });
+    return peak;
+  }
 }
 
 export const UNLISTED_PENDING_ISSUE =

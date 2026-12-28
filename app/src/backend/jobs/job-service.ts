@@ -85,7 +85,13 @@ import {
   splitJobMessageAttachments,
   workingRole,
 } from "@openbot/contracts/ipc-jobs";
-import { pendingIssues, pendingIssuesLabel, promptNote, UNLISTED_PENDING_ISSUE } from "@openbot/contracts/job-view";
+import {
+  pendingIssues,
+  pendingIssuesLabel,
+  promptNote,
+  UNLISTED_PENDING_ISSUE,
+  workAmount,
+} from "@openbot/contracts/job-view";
 import type { PhoneAgentQuota } from "@openbot/contracts/phone-link";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import {
@@ -282,6 +288,7 @@ export class JobService {
   readonly #changedFiles = new Map<string, { runId: string; count: number | null; readAt: number }>();
   readonly #fileCounts = new Map<string, Promise<void>>();
   readonly #lastActivity = new Map<string, JobLiveActivity>();
+  readonly #taskWork = new Map<string, { key: string; from: number }>();
   readonly #exhaustedProviders = new Map<string, Map<AgentProviderId, QuotaRetry>>();
   readonly #forcedQuota = new Map<string, { providerId: AgentProviderId; until: number }>();
   readonly #quotaTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -663,6 +670,13 @@ export class JobService {
           (previous.milestone ?? null) === (activity.milestone ?? null) &&
           previous.updates.every((item, index) => item === updates[index]);
         if (unchanged && Date.parse(activity.updatedAt) - Date.parse(previous.updatedAt) < 10_000) return;
+        const work = workAmount(tally);
+        const workKey = `${run.id}:${tasks?.filter((task) => task.status === "completed").length ?? 0}`;
+        const mark = this.#taskWork.get(jobId);
+        // A new turn starts its counts from zero.
+        const from =
+          mark?.key !== workKey ? (mark?.key.startsWith(`${run.id}:`) ? work : 0) : Math.min(mark.from, work);
+        this.#taskWork.set(jobId, { key: workKey, from });
         const next: JobLiveActivity = {
           stage: run.stage,
           summary,
@@ -673,6 +687,7 @@ export class JobService {
           tasks,
           current,
           tally,
+          workSinceTask: work - from,
           milestone: activity.milestone ?? null,
         };
         this.#liveActivity.set(jobId, next);

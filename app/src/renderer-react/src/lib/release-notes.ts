@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.11",
+    date: "28/12/2026",
+    items: [
+      "A porcentagem agora anda conforme o agente trabalha, sem ficar parada em 0% até ele marcar uma tarefa.",
+      "A lista de tarefas continua sendo o marco principal do avanço.",
+    ],
+  },
+  {
     version: "0.113.10",
     date: "28/12/2026",
     items: [

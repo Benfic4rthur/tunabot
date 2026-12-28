@@ -103,6 +103,42 @@ describe("tray panel data", () => {
     expect(view.state().jobs[0]?.stage).toMatchObject({ value: "4 de 10 tarefas", percent: 40 });
   });
 
+  it("moves between milestones with the work done, and never goes back when a task is ticked", () => {
+    let done = 0;
+    let workSinceTask = 0;
+    const { view, add } = setup(() => ({
+      liveActivity: {
+        stage: "claude_implement",
+        summary: "",
+        updates: [],
+        updatedAt: new Date().toISOString(),
+        workSinceTask,
+        tasks: Array.from({ length: 10 }, (_, index) => ({
+          text: `T${index}`,
+          status: index < done ? "completed" : "pending",
+        })),
+      },
+    }));
+    add("Meu Jogo", "running");
+    const percent = () => view.state().jobs[0]?.stage?.percent ?? -1;
+    expect(percent()).toBe(0);
+    workSinceTask = 10;
+    const early = percent();
+    expect(early).toBeGreaterThan(0);
+    workSinceTask = 5_000;
+    const busy = percent();
+    expect(busy).toBeGreaterThan(early);
+    expect(busy).toBeLessThanOrEqual(25);
+    done = 1;
+    workSinceTask = 0;
+    expect(percent()).toBe(busy);
+    done = 5;
+    expect(percent()).toBe(50);
+    done = 9;
+    workSinceTask = 5_000;
+    expect(percent()).toBeLessThan(100);
+  });
+
   it("puts what waits for the person first and offers the button that opens it", () => {
     const { view, add } = setup();
     add("Rodando", "running");
