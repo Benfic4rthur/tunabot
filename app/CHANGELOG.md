@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.8] - 2026-12-28
+
+### Changed
+
+- **Remover uma nota da revisão:** o X virou uma lixeira, para não parecer que só fecha o cartão. Depois de remover, aparece **Desfazer**, que traz a nota de volta.
+
 ## [0.113.7] - 2026-12-28
 
 ### Changed

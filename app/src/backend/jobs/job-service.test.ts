@@ -1156,6 +1156,11 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       expect(
         service.removeReviewNote({ jobId, noteId: left[0]?.id ?? "" }).reviewNotes?.map((note) => note.text),
       ).not.toContain("Outra nota.");
+      expect(
+        service
+          .removeReviewNote({ jobId, noteId: left[0]?.id ?? "", undo: true })
+          .reviewNotes?.map((note) => note.text),
+      ).toContain("Outra nota.");
     } finally {
       await service.dispose();
     }

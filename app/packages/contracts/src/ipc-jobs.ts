@@ -472,6 +472,8 @@ export interface JobReviewNote {
 export interface RemoveJobReviewNoteInput {
   jobId: string;
   noteId: string;
+  /** Brings back a note the user removed. */
+  undo?: boolean;
 }
 
 export interface JobDetail {
@@ -967,6 +969,7 @@ export function parseRemoveJobReviewNoteInput(value: unknown): RemoveJobReviewNo
   return {
     jobId: requireNonEmptyString(record.jobId, "jobId"),
     noteId: requireNonEmptyString(record.noteId, "noteId"),
+    ...(record.undo === true ? { undo: true } : {}),
   };
 }
 

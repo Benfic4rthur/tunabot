@@ -5220,9 +5220,10 @@ export class JobService {
     return this.getJob(jobId);
   }
 
-  removeReviewNote({ jobId, noteId }: RemoveJobReviewNoteInput): JobDetail {
+  removeReviewNote({ jobId, noteId, undo }: RemoveJobReviewNoteInput): JobDetail {
     this.#requireJob(jobId);
-    if (this.#work.openReviewNotes(jobId).some((note) => note.id === noteId))
+    if (undo) this.#work.reopenReviewNote(jobId, noteId);
+    else if (this.#work.openReviewNotes(jobId).some((note) => note.id === noteId))
       this.#work.closeReviewNote(noteId, this.#now());
     this.#emit({ type: "job-updated", jobId });
     return this.getJob(jobId);

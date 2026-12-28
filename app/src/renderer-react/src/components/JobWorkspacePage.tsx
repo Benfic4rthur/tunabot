@@ -1941,10 +1941,14 @@ export function JobWorkspacePage({
 
               {!isPreStart && onWorkAction && (
                 <ReviewNotesCard
+                  key={job.id}
                   notes={detail.reviewNotes ?? []}
                   busy={busy}
                   onFix={fixReviewNotes}
                   onRemove={(noteId) => onWorkAction((api) => api.removeReviewNote({ jobId: job.id, noteId }))}
+                  onUndo={(noteId) =>
+                    onWorkAction((api) => api.removeReviewNote({ jobId: job.id, noteId, undo: true }))
+                  }
                 />
               )}
 

@@ -302,6 +302,17 @@ export class JobWorkStore {
     }
   }
 
+  /** Undoes a removal. The note must belong to this job or to another job of the same project. */
+  reopenReviewNote(jobId: string, noteId: string): void {
+    this.#run(
+      `UPDATE job_review_notes SET closed_at = NULL WHERE id = ? AND job_id IN
+       (SELECT id FROM jobs WHERE id = ? OR project_id = (SELECT project_id FROM jobs WHERE id = ?))`,
+      noteId,
+      jobId,
+      jobId,
+    );
+  }
+
   closeReviewNote(noteId: string, now: string): void {
     this.#run("UPDATE job_review_notes SET closed_at = ? WHERE id = ? AND closed_at IS NULL", now, noteId);
   }

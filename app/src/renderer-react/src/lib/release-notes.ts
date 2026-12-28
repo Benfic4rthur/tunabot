@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.8",
+    date: "28/12/2026",
+    items: [
+      "Nas notas da revisão, o X virou uma lixeira, para não parecer que só fecha o cartão.",
+      "Se remover uma nota sem querer, clique em Desfazer e ela volta.",
+    ],
+  },
+  {
     version: "0.113.7",
     date: "28/12/2026",
     items: [
