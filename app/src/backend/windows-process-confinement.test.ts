@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { canConfineProcesses, confineSpawnTarget, type SpawnTarget } from "./process-confinement";
 import {
   type IsolatedProviderHome,
+  lendLogin,
   prepareWindowsConfinedAntigravityHome,
   prepareWindowsConfinedClaudeConfig,
   prepareWindowsConfinedCodexHome,
@@ -405,6 +406,34 @@ describe.runIf(process.platform === "win32")("Windows isolation of agents (TunaB
     await vi.waitFor(() => expect(readdirSync(state)).toEqual([]), { timeout: 5_000, interval: 50 });
     expect(JSON.parse(readFileSync(join(claude, ".credentials.json"), "utf8"))).toEqual(JSON.parse(login("novo", 2)));
     expect(readFileSync(join(base, "codex", "auth.json"), "utf8")).toBe("{}");
+  });
+
+  it("keeps the lent login equal to the original in both directions while the agent works", async () => {
+    const base = temporaryFolder();
+    const original = join(base, "original", ".credentials.json");
+    const copy = join(base, "copia", ".credentials.json");
+    const login = (accessToken: string, expiresAt: number, accountUuid = "a") =>
+      JSON.stringify({ claudeAiOauth: { accessToken, refreshToken: `r-${accessToken}`, expiresAt, accountUuid } });
+    const token = (path: string) => JSON.parse(readFileSync(path, "utf8")).claudeAiOauth.accessToken;
+    put(original, login("velho", 1));
+    mkdirSync(dirname(copy), { recursive: true });
+    const returnFirst = lendLogin(original, copy, renewClaudeLogin, 10);
+    writeFileSync(original, login("renovado-fora", 2));
+    await vi.waitFor(() => expect(token(copy)).toBe("renovado-fora"));
+    writeFileSync(copy, login("renovado-pelo-agente", 3));
+    await vi.waitFor(() => expect(token(original)).toBe("renovado-pelo-agente"));
+    writeFileSync(original, login("outra-conta", 2, "b"));
+    await vi.waitFor(() => expect(token(copy)).toBe("outra-conta"));
+
+    const returnSecond = lendLogin(original, copy, renewClaudeLogin, 10);
+    returnFirst();
+    expect(token(copy)).toBe("outra-conta");
+    writeFileSync(original, login("depois", 4, "b"));
+    await vi.waitFor(() => expect(token(copy)).toBe("depois"));
+    returnSecond();
+    expect(existsSync(copy)).toBe(false);
+    expect(token(original)).toBe("depois");
+    expect(readdirSync(dirname(original))).toEqual([".credentials.json"]);
   });
 
   it("never replaces a login with an older one or with another account", () => {

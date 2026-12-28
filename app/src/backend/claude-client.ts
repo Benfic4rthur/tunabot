@@ -4155,6 +4155,14 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     runtime.activeTurn = null;
     runtime.lastCompletedTurnId = status === "completed" ? turn.id : null;
     if (runtime.unreadSteers.size > 0) this.#threads.awaitOwnTurn(runtime);
+    else if (
+      status === "failed" &&
+      (turn.authenticationFailed || CLAUDE_NOT_LOGGED_IN.test(String(error))) &&
+      runtime.config.persistSession &&
+      runtime.backgroundTasks === 0 &&
+      !runtime.awaitsResultTurn
+    )
+      yield* this.#threads.releaseNow(runtime);
     else yield* this.#threads.markIdle(runtime);
   });
 

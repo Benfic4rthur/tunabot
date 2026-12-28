@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.10",
+    date: "28/12/2026",
+    items: [
+      "O trabalho não para mais quando o login do Claude ou do GPT é renovado no meio do caminho.",
+      "Se um login for recusado, o TunaBot lê o login de novo e continua sozinho. Ele só chama você se precisar mesmo entrar na conta.",
+    ],
+  },
+  {
     version: "0.113.9",
     date: "28/12/2026",
     items: [

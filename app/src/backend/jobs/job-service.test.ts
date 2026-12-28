@@ -563,6 +563,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         quotaMarginMs: 0,
         quotaPollMs: 20,
         networkPollMs: 20,
+        signInRetryDelays: [10, 10],
         checkNetwork: options.checkNetwork ?? (async () => undefined),
       });
       const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
@@ -660,8 +661,41 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       }
     });
 
-    it("arquivar cancela a espera pela franquia e pela internet", async () => {
-      for (const error of [quotaEnded(), new Error("fetch failed")]) {
+    const signInEnded = () =>
+      new Error("Falha ao executar Claude: Your Claude sign-in expired. Sign in again to continue.");
+
+    it("continua sozinho quando o login é recusado e só falha depois de insistir", async () => {
+      const { service, jobId, roles, fail } = await setup();
+      try {
+        fail(signInEnded());
+        await expect.poll(() => roles).toEqual(["plan", "implement", "implement"]);
+        expect(service.getJob(jobId).job.status).toBe("running");
+        fail(signInEnded());
+        await expect.poll(() => roles).toHaveLength(4);
+        fail(signInEnded());
+        await expect.poll(() => service.getJob(jobId).job.status).toBe("failed");
+        expect(roles).toHaveLength(4);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("não continua sozinho com o login recusado quando a pausa já tinha sido pedida", async () => {
+      const { service, jobId, roles, later, fail } = await setup();
+      try {
+        service.requestSafePause(jobId);
+        fail(signInEnded());
+        await service.waitForIdle(jobId);
+        await later();
+        expect(service.getJob(jobId).job.status).toBe("paused_interrupted");
+        expect(roles).toEqual(["plan", "implement"]);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("arquivar cancela a espera pela franquia, pela internet e pelo login", async () => {
+      for (const error of [quotaEnded(), new Error("fetch failed"), signInEnded()]) {
         const { service, jobId, roles, later, fail } = await setup();
         try {
           const paused = new Promise<void>((done) => {

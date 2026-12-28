@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.10] - 2026-12-28
+
+### Fixed
+
+- **Login dos agentes no meio do trabalho:** quando o login do Claude ou do GPT era renovado por outro programa, o agente isolado continuava com a cópia antiga e o trabalho parava com "sign-in expired", mesmo depois de clicar em Retomar. Agora a cópia acompanha o login do computador nos dois sentidos.
+- **Login recusado:** a conversa do Claude é reaberta com o login atual, e o trabalho continua sozinho. São no máximo três tentativas. Só depois delas o TunaBot pede para entrar de novo na conta.
+
 ## [0.113.9] - 2026-12-28
 
 ### Changed

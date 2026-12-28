@@ -7,7 +7,7 @@ import type { ProviderStatePaths } from "./process-confinement";
 import { clearPath, removeFolder } from "./safe-removal";
 import { confinementFolder } from "./windows-confinement-folders";
 
-const LOGIN_CHECK_MS = 20_000;
+const LOGIN_CHECK_MS = 3_000;
 const LOGIN_SIZE_LIMIT = 256 * 1024;
 
 export interface IsolatedProviderHome {
@@ -74,28 +74,60 @@ export function renewCodexLogin(current: DynamicRecord, renewed: DynamicRecord):
   };
 }
 
-function returnRenewedLogin(original: string, copy: string, renew: RenewLogin): void {
-  const current = readRecord(original);
-  const renewed = readRecord(copy, LOGIN_SIZE_LIMIT);
-  const login = current && renewed ? renew(current, renewed) : null;
-  if (!login) return;
-  const partial = `${original}.${randomUUID()}.tmp`;
+function replaceLogin(path: string, text: string): boolean {
+  const partial = `${path}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(partial, JSON.stringify(login, null, 2), { encoding: "utf8", flag: "wx", mode: 0o600 });
-    renameSync(partial, original);
+    writeFileSync(partial, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    renameSync(partial, path);
+    return true;
   } catch {
     clearPath(partial);
+    return false;
   }
 }
 
-function lendLogin(original: string, copy: string, renew: RenewLogin): () => void {
+function readLogin(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+const loginBorrowers = new Map<string, symbol>();
+
+export function lendLogin(
+  original: string,
+  copy: string,
+  renew: RenewLogin,
+  checkMs: number = LOGIN_CHECK_MS,
+): () => void {
+  const borrower = Symbol(copy);
+  loginBorrowers.set(copy, borrower);
   copyIfExists(original, copy);
-  const check = () => returnRenewedLogin(original, copy, renew);
-  const timer = setInterval(check, LOGIN_CHECK_MS);
+  let lent = readLogin(copy);
+  const check = () => {
+    if (loginBorrowers.get(copy) !== borrower) return;
+    const current = readRecord(original);
+    if (!current) return;
+    const renewed = readRecord(copy, LOGIN_SIZE_LIMIT);
+    const login = renewed ? renew(current, renewed) : null;
+    if (login) {
+      const text = JSON.stringify(login, null, 2);
+      if (replaceLogin(original, text)) lent = text;
+      return;
+    }
+    const latest = readLogin(original);
+    if (latest === null || latest === lent) return;
+    if (replaceLogin(copy, latest)) lent = latest;
+  };
+  const timer = setInterval(check, checkMs);
   timer.unref();
   return () => {
     clearInterval(timer);
     check();
+    if (loginBorrowers.get(copy) !== borrower) return;
+    loginBorrowers.delete(copy);
     clearPath(copy);
   };
 }

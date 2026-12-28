@@ -216,6 +216,7 @@ export interface JobServiceOptions {
   quotaMarginMs?: number;
   quotaPollMs?: number;
   networkPollMs?: number;
+  signInRetryDelays?: readonly number[];
   checkNetwork?: () => Promise<unknown>;
   githubApi?: JobGitHubApi;
   releaseGh?: GhRunner;
@@ -253,6 +254,8 @@ const SIDE_ANSWER_ROLES = ["plan", "evaluate", "review", "implement"] as const;
 const SIDE_ANSWER_TIMEOUT_MS = 5 * 60_000;
 
 const STUCK_LIST_MS = 3 * 60_000;
+const SIGN_IN_RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000];
+const SIGN_IN_RETRY_RESET_MS = 30 * 60_000;
 
 const SAME_TASK_LIST_RULE =
   "Lista de tarefas ao retomar: recrie agora, na sua ferramenta de tarefas, exatamente a lista acima, com os mesmos itens, os mesmos textos, a mesma ordem e a mesma situação de cada um. Não junte, não resuma, não renomeie e não tire nenhum item, nem os que já estão prontos. A única exceção são as mensagens do usuário, que valem mais do que a lista: se uma delas cancelou, adiou ou mudou algum item, tire ou ajuste esse item e não faça o que ele deixou para depois. Se faltar algum passo, acrescente no fim. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou ou voltou.";
@@ -285,12 +288,14 @@ export class JobService {
   readonly #quotaMarginMs: number;
   readonly #quotaPollMs: number;
   readonly #networkPollMs: number;
+  readonly #signInRetryDelays: readonly number[];
   readonly #checkNetwork: () => Promise<unknown>;
   readonly #announcedTasks = new Map<string, Set<string>>();
   readonly #resumedTasks = new Map<string, ResumedTaskList & { stage: JobStageId }>();
   readonly #safePause = new Map<string, number>();
   readonly #permissions = new Map<string, JobPermission[]>();
   readonly #progress: JobProgressStore;
+  readonly #signInRetries = new Map<string, { count: number; at: number }>();
   readonly #networkWaits = new Map<string, { timer: ReturnType<typeof setTimeout> | null }>();
   readonly #work: JobWorkStore;
   readonly #roadmaps: ProjectRoadmapStore;
@@ -315,6 +320,7 @@ export class JobService {
     this.#quotaMarginMs = options.quotaMarginMs ?? 60_000;
     this.#quotaPollMs = options.quotaPollMs ?? QUOTA_WAIT_POLL_MS;
     this.#networkPollMs = options.networkPollMs ?? 30_000;
+    this.#signInRetryDelays = options.signInRetryDelays ?? SIGN_IN_RETRY_DELAYS_MS;
     this.#checkNetwork = options.checkNetwork ?? (() => lookup("github.com"));
     this.#work = new JobWorkStore(this.db.db);
     this.#roadmaps = new ProjectRoadmapStore(this.db.db);
@@ -1670,7 +1676,7 @@ export class JobService {
     return askedSince ? stage : next;
   }
 
-  #resume(jobId: string, automatic: boolean): JobDetail {
+  #resume(jobId: string, automatic: false | "quota" | "sign-in"): JobDetail {
     const job = this.#requireJob(jobId);
     this.#exhaustedProviders.delete(jobId);
     if (job.status !== "paused_interrupted" && job.status !== "failed") {
@@ -1717,14 +1723,18 @@ export class JobService {
         actor: automatic ? "system" : "user",
         stage: resumeStage,
         title: automatic
-          ? `A espera pela franquia terminou. O trabalho continua em ${stageDisplayName(resumeStage)}`
+          ? `${automatic === "quota" ? "A espera pela franquia terminou" : "Login conferido de novo"}. O trabalho continua em ${stageDisplayName(resumeStage)}`
           : forced
             ? `Você mandou continuar com a franquia no fim em ${stageDisplayName(resumeStage)}`
             : `Trabalho retomado em ${stageDisplayName(resumeStage)}`,
         body: forced
           ? `${jobProviderDisplayName(forced)} usa o que resta da franquia. Se ela acabar, o trabalho pausa e continua sozinho quando ela renovar.`
           : `Retomando a execução a partir da etapa ${stageDisplayName(resumeStage)} com a configuração salva neste trabalho (${formatRoleAssignmentsSummary(job.roleAssignments)}).`,
-        metadata: { resumeStage, roleAssignments: job.roleAssignments, ...(automatic ? { quotaResumed: true } : {}) },
+        metadata: {
+          resumeStage,
+          roleAssignments: job.roleAssignments,
+          ...(automatic === "quota" ? { quotaResumed: true } : {}),
+        },
         createdAt: now,
       });
     });
@@ -3092,7 +3102,7 @@ export class JobService {
       const now = this.#now();
       const paused = error instanceof QuotaExhaustedError && error.early ? error : null;
       const isQuotaExhausted = paused !== null || message.startsWith("Sem franquia disponível em ");
-      if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message))) {
+      if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message) || isSignInFailure(message))) {
         this.#pauseNow(
           jobId,
           "Pausado com segurança",
@@ -3104,6 +3114,7 @@ export class JobService {
         this.#waitForNetwork(jobId, message);
         return;
       }
+      if (isSignInFailure(message) && this.#waitForSignIn(jobId)) return;
       const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage, paused?.note ?? null) : null;
       if (handoff && this.#switchToFallback(jobId, stage, handoff, error, now)) return;
       const quotaWait = handoff ? this.#nextQuotaRetry(jobId, stage, paused !== null) : null;
@@ -4470,7 +4481,7 @@ export class JobService {
       const now = this.#now();
       const paused = error instanceof QuotaExhaustedError && error.early ? error : null;
       const isQuotaExhausted = paused !== null || message.startsWith("Sem franquia disponível em ");
-      if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message))) {
+      if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message) || isSignInFailure(message))) {
         this.#pauseNow(
           jobId,
           "Pausado com segurança",
@@ -4482,6 +4493,7 @@ export class JobService {
         this.#waitForNetwork(jobId, message);
         return;
       }
+      if (isSignInFailure(message) && this.#waitForSignIn(jobId)) return;
       const handoff = isQuotaExhausted ? this.#quotaHandoff(jobId, stage, paused?.note ?? null) : null;
       if (handoff && this.#switchToFallback(jobId, stage, handoff, error, now)) return;
       const quotaWait = handoff ? this.#nextQuotaRetry(jobId, stage, paused !== null) : null;
@@ -5332,6 +5344,51 @@ export class JobService {
     wait.timer = setTimeout(check, this.#networkPollMs);
   }
 
+  #waitForSignIn(jobId: string): boolean {
+    const job = this.db.getJobSummary(jobId);
+    if (!job) return false;
+    const before = this.#signInRetries.get(jobId);
+    const count = before && Date.now() - before.at < SIGN_IN_RETRY_RESET_MS ? before.count : 0;
+    const delay = this.#signInRetryDelays[count];
+    if (delay === undefined) {
+      this.#signInRetries.delete(jobId);
+      return false;
+    }
+    this.#signInRetries.set(jobId, { count: count + 1, at: Date.now() });
+    this.#markInterrupted(
+      job,
+      this.#now(),
+      "O login do agente foi recusado",
+      "O progresso ficou salvo. O TunaBot lê o login de novo e continua sozinho em instantes. Se o login tiver mesmo vencido, ele avisa para você entrar na conta.",
+    );
+    this.#liveActivity.delete(jobId);
+    this.#emit({ type: "job-updated", jobId });
+    this.#clearNetworkWait(jobId);
+    const wait: { timer: ReturnType<typeof setTimeout> | null } = { timer: null };
+    this.#networkWaits.set(jobId, wait);
+    wait.timer = setTimeout(() => {
+      if (this.#disposed || this.#networkWaits.get(jobId) !== wait) return;
+      this.#networkWaits.delete(jobId);
+      if (this.db.getJobSummary(jobId)?.status !== "paused_interrupted") return;
+      try {
+        this.#resume(jobId, "sign-in");
+      } catch (error) {
+        this.db.appendTimelineEvent({
+          jobId,
+          kind: "system_notice",
+          actor: "system",
+          stage: job.currentStage,
+          title: "Não deu para retomar sozinho",
+          body: `${error instanceof Error ? error.message : String(error)}\n\nEntre de novo na conta do agente e clique em Retomar trabalho.`,
+          metadata: { signInResumeFailed: true },
+          createdAt: this.#now(),
+        });
+        this.#emit({ type: "job-updated", jobId });
+      }
+    }, delay);
+    return true;
+  }
+
   #clearNetworkWait(jobId: string): void {
     const timer = this.#networkWaits.get(jobId)?.timer;
     if (timer) clearTimeout(timer);
@@ -5519,7 +5576,7 @@ export class JobService {
     const retryAt = this.#waitingUntil(jobId);
     const returned = await this.#quotaCameBack(jobId);
     if (this.#disposed || this.#quotaTimers.has(jobId) || this.#waitingUntil(jobId) !== retryAt) return;
-    if (returned) this.#resume(jobId, true);
+    if (returned) this.#resume(jobId, "quota");
     else this.#armQuotaWait(jobId);
   }
 
@@ -5556,7 +5613,7 @@ export class JobService {
           : false);
       if (!hasQuota) return false;
     }
-    this.#resume(jobId, true);
+    this.#resume(jobId, "quota");
     return true;
   }
 
@@ -5969,6 +6026,10 @@ function emptyUsage(usage: JobTurnUsage): JobTurnUsage {
 
 const NETWORK_FAILURE_PATTERN =
   /\b(ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|ECONNABORTED)\b|fetch failed|socket hang up|network (error|is unreachable)|getaddrinfo|internet connection|connection (reset|refused|timed out|error)|sem conex[aã]o/i;
+
+function isSignInFailure(message: string): boolean {
+  return /\bsign-in expired\. Sign in again to continue\./u.test(message);
+}
 
 function isNetworkFailure(message: string): boolean {
   return NETWORK_FAILURE_PATTERN.test(message);
