@@ -89,6 +89,9 @@ export interface LiveBridgeAgentService
 export type LiveBridgeAgentFolders = Pick<AgentFolders, "add" | "addTaskFolder">;
 
 const LIVE_TURN_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
+const BACKGROUND_WAIT_NUDGE_MS = 5 * 60 * 1_000;
+const BACKGROUND_WAIT_NUDGE =
+  "Aviso do TunaBot: você está há 5 minutos sem atividade. Se está esperando uma tarefa em segundo plano, confira agora se ela terminou e leia o resultado. Se ela travou, encerre só ela e siga sem repetir. Se ainda está rodando normalmente, continue esperando. Se não falta mais nada, dê a resposta final completa.";
 const POST_TURN_LIMIT_WAIT_MS = 150;
 const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
 const QUOTA_LOOKUP_TIMEOUT_MS = 8_000;
@@ -1091,13 +1094,25 @@ export function createOpenBotLiveBridge(
             `${label} ficou 15 minutos sem nenhuma atividade e a etapa foi encerrada. Clique em Retomar trabalho para tentar de novo.`,
           );
         let timer = setTimeout(() => fail(idleError()), LIVE_TURN_IDLE_TIMEOUT_MS);
+        // Antigravity can miss the end of its own background task and wait for it forever.
+        let nudged = false;
+        const armNudge = () =>
+          input.providerId === "antigravity" && !nudged
+            ? setTimeout(() => {
+                nudged = true;
+                void steerIntoTurn(service, activeAgentId, BACKGROUND_WAIT_NUDGE).catch(() => false);
+              }, BACKGROUND_WAIT_NUDGE_MS)
+            : undefined;
+        let nudgeTimer = armNudge();
         const waiting = new Map<AgentApproval["requestId"], JobPermission>();
         const reportPermissions = () => input.onPermissions?.([...waiting.values()]);
         const markActivity = () => {
           if (settled) return;
           clearTimeout(timer);
+          clearTimeout(nudgeTimer);
           if (waiting.size > 0) return;
           timer = setTimeout(() => fail(idleError()), LIVE_TURN_IDLE_TIMEOUT_MS);
+          nudgeTimer = armNudge();
         };
         markObservedActivity = markActivity;
         stopForQuota = (error) => fail(pauseForQuota(error));
@@ -1174,6 +1189,7 @@ export function createOpenBotLiveBridge(
             return;
           }
           if (event.type === "turn-progress" && event.agentId === activeAgentId) {
+            nudged = false;
             const detail = event.detail.trim() || event.activity?.trim() || "";
             if (detail) {
               latestProgressText = detail;
@@ -1211,6 +1227,7 @@ export function createOpenBotLiveBridge(
         const cleanup = () => {
           quotaWatch?.end();
           clearTimeout(timer);
+          clearTimeout(nudgeTimer);
           for (const { id } of waiting.values()) permissions.delete(id);
           if (waiting.size > 0) {
             waiting.clear();

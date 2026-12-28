@@ -725,6 +725,54 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     }
   });
 
+  it("retoma a revisão que parou de responder com o que ela já tinha achado", async () => {
+    const env = createTempWorkspace();
+    const reviews: string[] = [];
+    const liveExecutor = new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      runIsolatedProviderTurn: async ({ role, prompt, onActivity }) => {
+        if (role !== "review") return { agentId: role, replyText: "Feito." };
+        reviews.push(prompt);
+        if (reviews.length === 1) {
+          onActivity?.({
+            summary: "Conferindo",
+            updates: ["Achei: o aviso cobre a barra do tempo."],
+            updatedAt: new Date().toISOString(),
+            tasks: null,
+          });
+          throw new Error("Antigravity ficou 15 minutos sem nenhuma atividade e a etapa foi encerrada.");
+        }
+        return { agentId: role, replyText: "Veredicto: Aprovado. Feito." };
+      },
+    });
+    const service = new JobService({ dbPath: env.dbPath, liveExecutor });
+    try {
+      const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
+      await service.setJobFolder({ jobId, folderPath: env.glintFolder });
+      await service.confirmJobStart({ jobId, taskDescription: "Criar o aplicativo" });
+      await service.waitForIdle(jobId);
+      service.approveJobPlan({ jobId });
+      await service.waitForIdle(jobId);
+      expect(service.getJob(jobId).job).toMatchObject({ status: "failed", interruptedStage: "antigravity_review" });
+      expect(reviews[0]).not.toContain("Continuação:");
+      service.resumeJob(jobId);
+      await service.waitForIdle(jobId);
+      expect(reviews).toHaveLength(2);
+      expect(reviews[1]).toContain("Continuação: Você já estava trabalhando nesta etapa");
+      expect(reviews[1]).toContain("Achei: o aviso cobre a barra do tempo.");
+      expect(reviews[1]).toContain("leve todos os achados para o seu parecer");
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("responde uma pergunta sem parar quem trabalha e entrega a mensagem a quem vem depois", async () => {
     const env = createTempWorkspace();
     const prompts: Record<string, string[]> = { implement: [], review: [], evaluate: [], answer: [] };

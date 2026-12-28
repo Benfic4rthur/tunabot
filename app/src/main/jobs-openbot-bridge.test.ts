@@ -1247,6 +1247,31 @@ describe("createOpenBotLiveBridge", () => {
       await turn;
     });
 
+    it.each([
+      ["antigravity", 1],
+      ["claude", 0],
+    ] as const)("reminds only Antigravity once when it waits for nothing (%s)", async (providerId, reminders) => {
+      const env = createFakeEnvironment({ keepsWorking: true });
+      const bridge = createOpenBotLiveBridge(env.service, env.folders);
+      vi.useFakeTimers();
+      try {
+        const turn = bridge
+          .runIsolatedProviderTurn({ ...work, providerId, model: null, signal: new AbortController().signal })
+          .then(() => null)
+          .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        expect(env.sentPrompts).toHaveLength(1);
+        expect(env.notices).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+        expect(env.notices).toHaveLength(reminders);
+        await vi.advanceTimersByTimeAsync(30 * 60_000);
+        expect(env.notices).toHaveLength(reminders);
+        expect(String(await turn)).toContain("15 minutos sem nenhuma atividade");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("shows what the agent asks to do and waits for the user without giving up", async () => {
       const env = createFakeEnvironment({ keepsWorking: true });
       const bridge = createOpenBotLiveBridge(env.service, env.folders);

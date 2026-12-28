@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.3",
+    date: "27/12/2026",
+    items: [
+      "Se uma etapa parar de responder, ela retoma com o que já fez e achou, sem começar do zero.",
+      "Quando o Antigravity fica esperando à toa, o TunaBot avisa para ele conferir e seguir.",
+    ],
+  },
+  {
     version: "0.113.2",
     date: "27/12/2026",
     items: [

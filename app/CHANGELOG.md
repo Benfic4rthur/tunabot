@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.3] - 2026-12-27
+
+### Fixed
+
+- **Etapa que parou de responder:** ao retomar, o agente recebe o que já tinha feito e achado e continua dali. Na revisão, os defeitos já encontrados vão para o parecer e os testes que terminaram não são repetidos.
+- **Antigravity esperando à toa:** depois de 5 minutos sem atividade, o TunaBot avisa o Antigravity para conferir se a tarefa que ele esperava já terminou, antes de encerrar a etapa.
+
 ## [0.113.2] - 2026-12-27
 
 ### Added

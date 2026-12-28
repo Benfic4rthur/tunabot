@@ -5646,7 +5646,10 @@ export class JobService {
     providerId: AgentProviderId,
     events: readonly JobTimelineEvent[],
   ): string | null {
-    const interrupted = events.findLast((event) => event.stage === stage && event.kind === "stage_interrupted");
+    const interrupted = events.findLast(
+      (event) =>
+        event.stage === stage && (event.kind === "stage_interrupted" || typeof event.metadata.failedStage === "string"),
+    );
     const job = this.db.getJobSummary(jobId);
     if (!interrupted || !job) return null;
     const finishedSince = this.db
@@ -5661,11 +5664,16 @@ export class JobService {
     const who =
       previousId !== providerId
         ? `${jobProviderDisplayName(previousId)} começou esta etapa e ela foi interrompida. Você assume a partir daqui.`
-        : "Você já estava trabalhando nesta etapa e ela foi interrompida (o TunaBot foi fechado ou pausado).";
+        : "Você já estava trabalhando nesta etapa e ela foi interrompida (o TunaBot foi fechado ou pausado, ou a etapa parou de responder).";
     const lines = [
       `Continuação: ${who}`,
       "Antes de editar, rode `git status`, `git diff` e `git log --oneline -10` na pasta do projeto para ver o que já foi feito. Não refaça nem desfaça o que já está pronto: continue de onde parou.",
       "Se um teste ou comando estava rodando quando parou, rode de novo só ele.",
+      ...(roleForStage(stage) === "review"
+        ? [
+            "Os achados e os testes já concluídos nas atualizações abaixo valem: leve todos os achados para o seu parecer, sem repetir a bateria nem os testes que já terminaram. Confira só o que ficou faltando e dê o parecer.",
+          ]
+        : []),
     ];
     if (saved && saved.tasks.length > 0) {
       this.#keepTaskList(jobId, stage, saved.tasks);
