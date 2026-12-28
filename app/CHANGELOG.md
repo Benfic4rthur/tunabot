@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.4] - 2026-12-28
+
+### Changed
+
+- **Revisão sem repetir testes:** a bateria completa roda só na primeira revisão. Nas rodadas de correção, quem revisa testa o que mudou e o que tinha falhado, sem refazer medições, fotos e testes que já passaram.
+- **Teste que esgota o tempo:** é repetido sozinho, uma vez, sem recomeçar a bateria inteira.
+
 ## [0.113.3] - 2026-12-27
 
 ### Fixed

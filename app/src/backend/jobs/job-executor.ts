@@ -45,11 +45,15 @@ const IMPLEMENT_TEST_RULE =
   'Seu teste é o mínimo: confira por script só se o que você alterou funciona, corrija o que falhar e rode de novo só o que falhou. Não abra o programa, não navegue por ele, não rode a bateria completa e não meça desempenho: isso é do revisor, na etapa seguinte, mesmo que o pedido ou o plano mande fazer antes de entregar. Se uma dessas partes estiver na sua lista de tarefas, tire da lista e passe para "Para o revisor testar". A exceção é o que só dá para conferir abrindo o programa e sem isso você não consegue seguir. Termine a resposta final com a lista "Para o revisor testar": o que mudou para o usuário, o que você não testou e onde tem mais risco de ter quebrado algo.';
 
 const REVIEW_TEST_RULE =
-  'O teste mais completo é seu: quem implementou testou só o mínimo. Comece pela lista "Para o revisor testar", rode a bateria completa do projeto uma vez e confira no programa aberto, por script, o que mudou para o usuário e o que já funcionava perto disso, procurando o que os testes prontos não veem. Achou erro: repita só aquele teste mais uma vez para ter certeza e pare aí; cada teste roda no máximo duas vezes. Teste que abre o programa, inclusive usando ou jogando: até 10 minutos no total. Medição de desempenho só se a mudança afeta o desempenho ou o pedido fala disso, uma vez, em até 5 minutos. Diga no veredicto o que falhou, com os passos para repetir, e o que ficou sem testar. Não corrija você mesmo.';
+  'O teste mais completo é seu: quem implementou testou só o mínimo. Comece pela lista "Para o revisor testar", rode a bateria completa do projeto uma vez e confira no programa aberto, por script, o que mudou para o usuário e o que já funcionava perto disso, procurando o que os testes prontos não veem. Achou erro: repita só aquele teste, sozinho, mais uma vez para ter certeza e pare aí, sem recomeçar a bateria: rode depois só os testes que ainda não tinham rodado; cada teste roda no máximo duas vezes. Teste que abre o programa, inclusive usando ou jogando: até 10 minutos no total. Medição de desempenho só se a mudança afeta o desempenho ou o pedido fala disso, uma vez, em até 5 minutos. Diga no veredicto o que falhou, com os passos para repetir, e o que ficou sem testar. Não corrija você mesmo.';
 
-function testRules(role: JobWorkflowRole): string[] {
+/** A later review only checks the fixes: the full suite already ran in the first one. */
+const REVIEW_AGAIN_TEST_RULE =
+  "Esta é uma revisão de correções: a entrega inteira já foi revisada antes. Teste só o que esta rodada mudou. Rode a verificação de tipos, o lint e os testes de unidade uma vez, se forem rápidos, e, dos testes que abrem o programa, só os ligados às correções e os que falharam na revisão anterior. Não rode de novo a bateria completa que abre o programa, não meça desempenho outra vez e não refaça fotos nem conferências que já passaram, a não ser que a correção mexa exatamente nisso. Se a bateria da revisão anterior parou antes do fim, rode agora só os testes que ela não chegou a rodar. Teste que falhar por tempo esgotado: repita só ele, sozinho, uma única vez, sem recomeçar a bateria. Abrir o programa para conferir as correções: até 5 minutos no total. Diga no veredicto o que falhou, com os passos para repetir, e o que ficou sem testar. Não corrija você mesmo.";
+
+function testRules(role: JobWorkflowRole, fixesOnly: boolean): string[] {
   if (role === "implement") return [TEST_TIME_RULE, IMPLEMENT_TEST_RULE];
-  if (role === "review") return [TEST_TIME_RULE, REVIEW_TEST_RULE];
+  if (role === "review") return [TEST_TIME_RULE, fixesOnly ? REVIEW_AGAIN_TEST_RULE : REVIEW_TEST_RULE];
   if (role === "plan") return [TEST_TIME_RULE, PLAN_TEST_RULE];
   return [TEST_TIME_RULE];
 }
@@ -60,6 +64,8 @@ export interface JobStageContext {
   projectName: string;
   projectPath: string;
   round: number;
+  /** This round only fixes what the last review found; a request from the user gets the full review. */
+  fixesOnly?: boolean;
   stageRole: JobWorkflowRole;
   providerId: AgentProviderId;
   providerLabel: string;
@@ -724,7 +730,9 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       ctx.handoffNote ?? "",
       ctx.workspaceNote ?? "",
       basePrompt,
-      ...(isAnswer ? [ANSWER_RULE] : [CLEANUP_RULE, ...testRules(ctx.stageRole), PORTUGUESE_PROGRESS_RULE]),
+      ...(isAnswer
+        ? [ANSWER_RULE]
+        : [CLEANUP_RULE, ...testRules(ctx.stageRole, ctx.fixesOnly === true), PORTUGUESE_PROGRESS_RULE]),
     ]
       .filter(Boolean)
       .join("\n\n");

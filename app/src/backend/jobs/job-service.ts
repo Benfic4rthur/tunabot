@@ -2590,6 +2590,7 @@ export class JobService {
             confirmWorkspace: () => this.#confirmTaskFolder(job, workspace.path),
             protectedWorkspace,
             round: job.revisionRound,
+            fixesOnly: this.#fixesOnly(jobId),
             stageRole,
             providerId,
             providerLabel: jobProviderDisplayName(providerId),
@@ -4185,6 +4186,17 @@ export class JobService {
     this.#emit({ type: "workspace-updated", jobId: job.id });
     this.#launchPipeline(job.id, "gpt_plan");
     return this.getJob(job.id);
+  }
+
+  /** Whether the evaluator, and not the user, opened the current round. */
+  #fixesOnly(jobId: string): boolean {
+    const opened = this.db
+      .listTimelineEvents(jobId)
+      .findLast(
+        (event) =>
+          event.metadata.nextRound !== undefined || event.metadata.followUp === true || event.stage === "gpt_plan",
+      );
+    return opened?.metadata.decision === "request_corrections";
   }
 
   #flowContext(

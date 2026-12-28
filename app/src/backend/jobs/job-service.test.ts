@@ -1081,6 +1081,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     const env = createTempWorkspace();
     const base = new LocalSandboxStageExecutor({ stepDelayMs: 0 });
     const notes: string[][] = [];
+    const fixesOnly: Array<boolean | undefined> = [];
     const executor: JobStageExecutor = {
       getProviderAvailability: () => base.getProviderAvailability(),
       runGptPlan: (ctx) => base.runGptPlan(ctx),
@@ -1089,15 +1090,18 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         return base.runClaudeImplement(ctx);
       },
       runGptEvaluate: (ctx) => base.runGptEvaluate(ctx),
-      runAntigravityReview: async (ctx) => ({
-        verdict: ctx.round < 3 ? "changes_requested" : "approved",
-        summary: "Revisão",
-        findings:
-          ctx.round < 3
-            ? [{ id: "f", severity: "blocking", filePath: "a.ts", title: "Mapa", description: "aparece virado" }]
-            : [],
-        regressionsChecked: [],
-      }),
+      runAntigravityReview: async (ctx) => {
+        fixesOnly.push(ctx.fixesOnly);
+        return {
+          verdict: ctx.round < 3 ? "changes_requested" : "approved",
+          summary: "Revisão",
+          findings:
+            ctx.round < 3
+              ? [{ id: "f", severity: "blocking", filePath: "a.ts", title: "Mapa", description: "aparece virado" }]
+              : [],
+          regressionsChecked: [],
+        };
+      },
     };
     const service = new JobService({ dbPath: env.dbPath, sandboxExecutor: executor, maxRevisionRounds: 2 });
     try {
@@ -1127,6 +1131,8 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       service.decideApproval({ jobId, approved: false });
       await service.waitForIdle(jobId);
       expect(notes.at(-1)?.join("\n")).toContain("pendente na rodada anterior");
+      // Só a correção pedida pela avaliação tem revisão curta; o pedido do usuário volta à completa.
+      expect(fixesOnly).toEqual([false, true, false]);
       expect(pendingIssues(service.getJob(jobId))).toEqual([]);
     } finally {
       await service.dispose();

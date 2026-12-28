@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.4",
+    date: "28/12/2026",
+    items: [
+      "Os testes completos rodam só na primeira revisão. Nas correções, quem revisa testa apenas o que mudou ou tinha falhado.",
+      "Um teste que esgota o tempo é repetido sozinho, sem recomeçar todos os outros.",
+    ],
+  },
+  {
     version: "0.113.3",
     date: "27/12/2026",
     items: [
