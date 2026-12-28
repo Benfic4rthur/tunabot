@@ -11,7 +11,9 @@ All notable changes to OpenBot will be documented here. The project follows
 ### Changed
 
 - **Revisão sem repetir testes:** a bateria completa roda só na primeira revisão. Nas rodadas de correção, quem revisa testa o que mudou e o que tinha falhado, sem refazer medições, fotos e testes que já passaram.
-- **Teste que esgota o tempo:** é repetido sozinho, uma vez, sem recomeçar a bateria inteira.
+- **Uma passada só:** quem revisa vai até o fim, anota tudo o que falhou e devolve a lista completa de uma vez, em vez de parar no primeiro erro e recomeçar. O que passou não é testado de novo, e o que falhou é repetido sozinho, uma vez.
+- **Correções em lote:** quem implementa junta todos os erros em uma lista, corrige todos e só então testa de novo o que tinha falhado.
+- **Limite de tempo:** cerca de 30 minutos de teste na primeira revisão e 10 minutos nas rodadas de correção.
 
 ## [0.113.3] - 2026-12-27
 
