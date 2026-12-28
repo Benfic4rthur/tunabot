@@ -477,6 +477,8 @@ export interface JobDetail {
   stageUsage?: JobStageUsage[];
   liveUsage?: JobLiveUsage | null;
   liveActivity?: JobLiveActivity | null;
+  /** The agent's task list as it was when the job stopped. */
+  savedTasks?: JobLiveTask[] | null;
   safePauseRequested?: boolean;
   permission?: JobPermission | null;
   answeringMessages?: number;

@@ -120,6 +120,9 @@ export async function pairPhone(code: PairingCode, name: string): Promise<SavedL
 export type LinkStatus = "connecting" | "online" | "away" | "offline" | "revoked" | "replaced";
 
 const HEAT_TRAIL_MS = 6 * 60_000;
+/** On a weak signal, an abandoned attempt can reach the relay late and close the good one. Only repeats mean two screens. */
+const REPLACED_WINDOW_MS = 60_000;
+const REPLACED_LIMIT = 4;
 
 export interface HeatPoint {
   at: number;
@@ -166,6 +169,7 @@ export class PhoneLink {
   #stopped = false;
   #attempt = 0;
   #startedAt = 0;
+  #replacedAt: number[] = [];
   readonly #actions = new Map<string, WaitingAction>();
 
   constructor(saved: SavedLink) {
@@ -248,6 +252,7 @@ export class PhoneLink {
 
   readonly retry = (): void => {
     this.#retryMs = FIRST_RETRY_MS;
+    this.#replacedAt = [];
     this.#connect();
   };
 
@@ -322,13 +327,19 @@ export class PhoneLink {
       return;
     }
     if (code === PHONE_REPLACED_CODE) {
-      this.#set({ status: "replaced" });
+      const now = Date.now();
+      this.#replacedAt = [...this.#replacedAt.filter((at) => now - at < REPLACED_WINDOW_MS), now];
+      if (this.#replacedAt.length >= REPLACED_LIMIT) {
+        this.#set({ status: "replaced" });
+        return;
+      }
+      this.#tryLater("connecting");
       return;
     }
     this.#tryLater("offline");
   }
 
-  #tryLater(status: "offline" | "away"): void {
+  #tryLater(status: "offline" | "away" | "connecting"): void {
     this.#drop();
     this.#set({ status });
     if (document.hidden) return;

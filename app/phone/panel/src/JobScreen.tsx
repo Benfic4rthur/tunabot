@@ -84,7 +84,7 @@ export function JobScreen({
           (job.tone === "work" ? (
             <Working job={job} note={note} tasks={tasks} onEffort={openEffort} />
           ) : (
-            <Stopped job={job} onEffort={openEffort} />
+            <Stopped job={job} tasks={tasks} onEffort={openEffort} />
           ))}
         {job && <Details job={job} />}
         {open?.messages && <Talk messages={open.messages} />}
@@ -227,7 +227,7 @@ function Steps({ job, color }: { job: PhoneJobView; color: string }) {
   );
 }
 
-function Stopped({ job, onEffort }: { job: PhoneJobView; onEffort: () => void }) {
+function Stopped({ job, tasks, onEffort }: { job: PhoneJobView; tasks: PhoneJobView["tasks"]; onEffort: () => void }) {
   return (
     <section className="card p-5" aria-label="Andamento">
       <div className="flex items-center gap-4">
@@ -243,11 +243,12 @@ function Stopped({ job, onEffort }: { job: PhoneJobView; onEffort: () => void })
         </div>
       </div>
       <EffortButton job={job} onOpen={onEffort} />
+      {tasks.length > 0 && <Tasks tasks={tasks} color={agentColor(job.agent)} stopped />}
     </section>
   );
 }
 
-function Tasks({ tasks, color }: { tasks: PhoneJobView["tasks"]; color: string }) {
+function Tasks({ tasks, color, stopped }: { tasks: PhoneJobView["tasks"]; color: string; stopped?: boolean }) {
   const seen = new Map<string, number>();
   const active = tasks.findIndex((task) => task.status === "inProgress");
   const nowIndex = active >= 0 ? active : tasks.findIndex((task) => task.status === "pending");
@@ -274,7 +275,7 @@ function Tasks({ tasks, color }: { tasks: PhoneJobView["tasks"]; color: string }
       {now && (
         <p className="mt-3 rounded-xl px-3 py-2.5 text-[15px] leading-snug" style={{ backgroundColor: `${color}26` }}>
           <span className="block text-[13px] text-zinc-300">
-            Fazendo agora: tarefa {nowIndex + 1} de {items.length}
+            {stopped ? "Parou na" : "Fazendo agora:"} tarefa {nowIndex + 1} de {items.length}
           </span>
           <span className="mt-0.5 block font-semibold text-zinc-50">{now.text}</span>
         </p>

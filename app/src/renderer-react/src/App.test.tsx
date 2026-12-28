@@ -494,6 +494,60 @@ describe("TunaBot UI — projetos, configuração dos agentes, bloqueio de indis
     }
   });
 
+  it("mantém a lista de tarefas visível na pausa e guarda o recado comprido", async () => {
+    const sample = createSampleFolder("sample-pausa");
+    const { api, providersApi, githubApi, service } = createTestApi([]);
+    api.getJob = async (id) => {
+      const detail = service.getJob(id);
+      return {
+        ...detail,
+        quotaWait: { retryAt: new Date(Date.now() + 3_600_000).toISOString(), resetKnown: true, early: true },
+        savedTasks: [
+          { text: "Montar o motor", status: "completed" },
+          { text: "Desenhar os planetas", status: "inProgress" },
+          { text: "Gerar o instalador", status: "pending" },
+        ],
+      };
+    };
+    try {
+      const jobId = service.createJob({}).job.id;
+      await service.setJobFolder({ jobId, folderPath: sample });
+      await service.confirmJobStart({ jobId, title: "Pausada", taskDescription: "Pausada" });
+      await service.waitForIdle(jobId);
+      const now = new Date().toISOString();
+      service.db.updateJob(jobId, {
+        status: "paused_interrupted",
+        currentStage: "claude_implement",
+        interruptedStage: "claude_implement",
+        updatedAt: now,
+      });
+      service.db.appendTimelineEvent({
+        jobId,
+        kind: "system_notice",
+        actor: "system",
+        stage: "claude_implement",
+        title: "Pausado antes de a franquia acabar",
+        body: "A franquia de Claude Code está em 1%. O trabalho foi pausado antes de ela acabar, para não perder nada.\n\nOnde parou:\n\nFalta conferir as montanhas.",
+        metadata: { quotaExhausted: true, quotaEarly: true },
+        createdAt: now,
+      });
+      render(<App api={api} providersApi={providersApi} githubApi={githubApi} />);
+      const [entry] = await screen.findAllByText("Pausada");
+      if (!entry) throw new Error("Trabalho não encontrado");
+      fireEvent.click(entry);
+      const list = await screen.findByRole("button", { name: "Tarefas desta etapa: 1 de 3 prontas" });
+      expect(screen.queryByText("Desenhar os planetas")).toBeNull();
+      fireEvent.click(list);
+      expect(screen.getByText("Desenhar os planetas")).toHaveTextContent("Parou aqui");
+      expect(screen.getByText("Gerar o instalador")).toBeInTheDocument();
+      expect(screen.queryByText(/Falta conferir as montanhas/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Ver o recado do agente sobre onde parou" }));
+      expect(screen.getByText(/Falta conferir as montanhas/)).toBeInTheDocument();
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("responde na conversa enquanto o agente trabalha e mantém o andamento na tela", async () => {
     const sample = createSampleFolder("sample-pergunta");
     const { api, providersApi, githubApi, service } = createTestApi([]);

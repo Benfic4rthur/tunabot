@@ -582,6 +582,7 @@ export class JobService {
       stageUsage: this.#usage.list(jobId),
       liveUsage: job.status === "running" ? (this.#liveUsage.get(jobId) ?? null) : null,
       liveActivity: job.status === "running" ? (this.#liveActivity.get(jobId) ?? null) : null,
+      savedTasks: this.#stoppedTasks(job),
       safePauseRequested: this.#safePause.has(jobId),
       permission: job.status === "running" ? this.permission(jobId) : null,
       answeringMessages: this.#answers.get(jobId)?.waiting ?? 0,
@@ -5133,6 +5134,13 @@ export class JobService {
     if (tasks && tasks.length > 0) return tasks;
     const job = this.db.getJobSummary(jobId);
     return (job && this.#savedProgress(jobId, stage, job.revisionRound)?.tasks) ?? [];
+  }
+
+  #stoppedTasks(job: JobSummary): JobLiveTask[] | null {
+    if (job.status !== "paused_interrupted" && job.status !== "failed") return null;
+    const stage = job.interruptedStage ?? job.currentStage;
+    const tasks = stage ? this.#savedProgress(job.id, stage, job.revisionRound)?.tasks : null;
+    return tasks && tasks.length > 0 ? tasks : null;
   }
 
   #savedProgress(jobId: string, stage: JobStageId, round: number): JobQuotaHandoff | null {

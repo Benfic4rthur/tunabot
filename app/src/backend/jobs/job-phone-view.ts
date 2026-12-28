@@ -136,7 +136,10 @@ export class JobPhoneView {
         stage: progress?.stage ?? null,
         startedAt: running ? requestStart(detail) : null,
         steps: steps(detail, stageIndex),
-        tasks: running ? (liveActivity?.tasks ?? []).map(({ text, status }) => ({ text, status })) : [],
+        tasks: ((running ? liveActivity?.tasks : detail.savedTasks) ?? []).map(({ text, status }) => ({
+          text,
+          status,
+        })),
         action: running && liveActivity?.current ? ACTIONS[liveActivity.current.kind] : null,
         summary:
           running && liveActivity?.summary

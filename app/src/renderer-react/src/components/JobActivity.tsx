@@ -61,7 +61,7 @@ export function JobActivity({ detail }: { detail: JobDetail }) {
     <div
       role="status"
       aria-label="Atividade atual"
-      className="mx-auto flex w-full max-w-3xl flex-col items-center gap-1 py-3 text-center"
+      className="mx-auto flex w-full max-w-3xl flex-col items-center gap-1 py-3 text-center [@media(max-height:640px)]:hidden"
     >
       <div aria-hidden="true" className="relative mb-1 flex h-20 w-24 justify-center">
         <AgentAvatar agent={actor} size={68} mood="working" />

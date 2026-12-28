@@ -6,6 +6,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.2",
+    date: "27/12/2026",
+    items: [
+      "Na pausa, dá para abrir a lista de tarefas e ver o que ficou pronto, onde parou e o que falta.",
+      "A lista de tarefas aberta não empurra mais a tela.",
+      "Os botões para ver a janela do teste e tirar o som voltaram a aparecer em todos os testes.",
+      "O painel do celular se reconecta sozinho quando o sinal falha.",
+      "Quem implementa testa só o que mudou. Os testes completos ficam com quem revisa.",
+    ],
+  },
+  {
     version: "0.113.1",
     date: "25/12/2026",
     items: [

@@ -36,10 +36,13 @@ const CLEANUP_RULE =
   "Janelas e programas: feche tudo o que você abrir para testar (janelas do aplicativo, navegadores, servidores, emuladores e processos em segundo plano) assim que cada teste terminar, e confira antes da resposta final que nada seu ficou aberto. Prefira testar sem mostrar janela quando der o mesmo resultado, e abra uma de cada vez. Encerre só o que você mesmo abriu, pelo número do processo guardado ao abrir: nunca encerre por nome, porque o usuário pode estar usando o mesmo programa. A única exceção é quando o usuário pediu para ver o resultado: aí deixe aberto só o necessário e avise o que ficou aberto.";
 
 const TEST_TIME_RULE =
-  "Tempo de teste: a franquia do usuário é para o trabalho, não para ficar testando. Quem testa é um script; você só lê o resultado. Rode os testes num único comando, com uma saída curta que diga se passou ou qual foi o erro, parando no primeiro erro (por exemplo --bail=1 no vitest). Deu erro, já no começo que seja: pare o teste e trate o erro. Enquanto o script roda, espere o comando terminar sem comentar e sem ficar consultando o andamento. Não crie testes demorados nem repita medição para melhorar números que já atendem ao pedido. Só passe dos limites abaixo se o usuário pedir.";
+  "Tempo de teste: a franquia do usuário é para o trabalho, não para ficar testando. Quem testa é um script; você só lê o resultado. Rode os testes num único comando, com uma saída curta que diga se passou ou qual foi o erro, parando no primeiro erro (por exemplo --bail=1 no vitest). Deu erro, já no começo que seja: pare o teste e trate o erro. Enquanto o script roda, espere o comando terminar sem comentar e sem ficar consultando o andamento. Não crie testes demorados nem repita medição para melhorar números que já atendem ao pedido. Quando o pedido ou o plano manda testar tudo, abrir o programa ou medir desempenho, isso vale para o trabalho inteiro e é dividido: quem implementa faz o mínimo e o revisor faz o resto. Só passe dos limites do seu papel se o usuário pedir isso a você pelo nome.";
+
+const PLAN_TEST_RULE =
+  "No plano, separe os testes por papel: na implementação, só conferir por script o que mudou; na revisão, a bateria completa, o programa aberto, as medições de desempenho e as fotos finais. Nunca ponha essas partes nas tarefas de quem implementa, mesmo que o pedido diga para testar tudo antes de entregar.";
 
 const IMPLEMENT_TEST_RULE =
-  'Seu teste é o mínimo: confira por script só se o que você alterou funciona, corrija o que falhar e rode de novo só o que falhou. Não abra o programa, não navegue por ele, não rode a bateria completa e não meça desempenho: isso é do revisor, na etapa seguinte. A exceção é o que só dá para conferir abrindo o programa e sem isso você não consegue seguir. Termine a resposta final com a lista "Para o revisor testar": o que mudou para o usuário, o que você não testou e onde tem mais risco de ter quebrado algo.';
+  'Seu teste é o mínimo: confira por script só se o que você alterou funciona, corrija o que falhar e rode de novo só o que falhou. Não abra o programa, não navegue por ele, não rode a bateria completa e não meça desempenho: isso é do revisor, na etapa seguinte, mesmo que o pedido ou o plano mande fazer antes de entregar. Se uma dessas partes estiver na sua lista de tarefas, tire da lista e passe para "Para o revisor testar". A exceção é o que só dá para conferir abrindo o programa e sem isso você não consegue seguir. Termine a resposta final com a lista "Para o revisor testar": o que mudou para o usuário, o que você não testou e onde tem mais risco de ter quebrado algo.';
 
 const REVIEW_TEST_RULE =
   'O teste mais completo é seu: quem implementou testou só o mínimo. Comece pela lista "Para o revisor testar", rode a bateria completa do projeto uma vez e confira no programa aberto, por script, o que mudou para o usuário e o que já funcionava perto disso, procurando o que os testes prontos não veem. Achou erro: repita só aquele teste mais uma vez para ter certeza e pare aí; cada teste roda no máximo duas vezes. Teste que abre o programa, inclusive usando ou jogando: até 10 minutos no total. Medição de desempenho só se a mudança afeta o desempenho ou o pedido fala disso, uma vez, em até 5 minutos. Diga no veredicto o que falhou, com os passos para repetir, e o que ficou sem testar. Não corrija você mesmo.';
@@ -47,6 +50,7 @@ const REVIEW_TEST_RULE =
 function testRules(role: JobWorkflowRole): string[] {
   if (role === "implement") return [TEST_TIME_RULE, IMPLEMENT_TEST_RULE];
   if (role === "review") return [TEST_TIME_RULE, REVIEW_TEST_RULE];
+  if (role === "plan") return [TEST_TIME_RULE, PLAN_TEST_RULE];
   return [TEST_TIME_RULE];
 }
 

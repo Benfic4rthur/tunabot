@@ -78,6 +78,7 @@ namespace TunaBot
         private static readonly Dictionary<uint, List<IVolume>> Silenced = new Dictionary<uint, List<IVolume>>();
         private static readonly Dictionary<IntPtr, Native.Rect> Moved = new Dictionary<IntPtr, Native.Rect>();
         private static readonly Dictionary<string, bool> Isolated = new Dictionary<string, bool>();
+        private static readonly HashSet<uint> Known = new HashSet<uint>();
         private static uint root;
         private static string ownImage;
         private static bool shown;
@@ -106,9 +107,10 @@ namespace TunaBot
                 string image = Image(process);
                 bool system = image.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) >= 0
                     || image.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase);
-                bool result = false;
+                // Only agents run the tools TunaBot keeps in its own folder.
+                bool result = image.IndexOf("\\tunabot-isolado\\", StringComparison.OrdinalIgnoreCase) >= 0;
                 IntPtr token;
-                if (!system && Native.OpenProcessToken(process, 8, out token))
+                if (!result && !system && Native.OpenProcessToken(process, 8, out token))
                 {
                     int value, needed;
                     result = Native.GetTokenInformation(token, 29, out value, 4, out needed) && value != 0;
@@ -135,6 +137,8 @@ namespace TunaBot
             }
             Native.CloseHandle(snapshot);
             if (!parents.ContainsKey(root)) closing = true;
+            HashSet<uint> isolated = new HashSet<uint>();
+            foreach (uint id in parents.Keys) if (id != root && RunsIsolated(id)) isolated.Add(id);
             HashSet<uint> found = new HashSet<uint>();
             foreach (uint id in parents.Keys)
             {
@@ -142,8 +146,11 @@ namespace TunaBot
                 uint current = id;
                 bool inside = false;
                 bool direct = true;
-                for (int depth = 0; depth < 40 && parents.ContainsKey(current); depth++)
+                // A shell often starts a test and exits, so the chain may stop before reaching TunaBot.
+                for (int depth = 0; depth < 40; depth++)
                 {
+                    if (isolated.Contains(current) || (!parents.ContainsKey(current) && Known.Contains(current))) { inside = true; direct = false; break; }
+                    if (!parents.ContainsKey(current)) break;
                     uint parent = parents[current];
                     if (parent == root) { inside = true; break; }
                     if (parent == current) break;
@@ -151,8 +158,11 @@ namespace TunaBot
                     current = parent;
                 }
                 if (inside && direct && string.Equals(names[id], ownImage, StringComparison.OrdinalIgnoreCase)) continue;
-                if (inside || RunsIsolated(id)) found.Add(id);
+                if (inside) found.Add(id);
             }
+            if (Known.Count > 20000) Known.Clear();
+            foreach (uint id in parents.Keys) if (!found.Contains(id)) Known.Remove(id);
+            Known.UnionWith(found);
             return found;
         }
 

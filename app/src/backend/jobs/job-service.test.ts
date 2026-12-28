@@ -317,10 +317,15 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           job: { status: "paused_interrupted" },
           quotaWait: { resetKnown: true, early: true },
         });
+        expect(waiting.savedTasks).toMatchObject([
+          { text: "Montar o motor", status: "completed" },
+          { text: "Desenhar os planetas" },
+        ]);
         const notice = waiting.timeline.findLast((event) => event.metadata.quotaEarly === true);
         expect(notice?.title).toContain("Pausado antes de a franquia acabar");
         expect(notice?.body).toContain("Falta desenhar os planetas.");
         await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
+        expect(service.getJob(jobId).savedTasks).toBeNull();
         expect(implementers()[1]?.prompt).toContain("Falta desenhar os planetas.");
         expect(implementers()[1]?.prompt).toContain("a sua franquia estava no fim. Ela renovou.");
       } finally {

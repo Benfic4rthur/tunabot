@@ -6,6 +6,23 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.2] - 2026-12-27
+
+### Added
+
+- **Tarefas visíveis na pausa:** quando um trabalho pausa, o cartão mostra quantas tarefas estão prontas. Clique para ver o que já foi feito, onde parou e o que falta. O painel do celular também mostra a lista.
+
+### Changed
+
+- **Recado comprido fechado:** na pausa por franquia, a conversa mostra só o essencial, e o recado do agente sobre onde parou abre com um clique.
+- **Testes divididos já no plano:** a bateria completa, o programa aberto e a medição de desempenho ficam com quem revisa, mesmo que o pedido mande testar tudo antes de entregar. Quem implementa confere só o que mudou.
+
+### Fixed
+
+- **Lista de tarefas aberta:** ela rola dentro do cartão e abre na tarefa atual, sem empurrar a tela nem esconder o campo de escrever.
+- **Janela do teste:** os botões **Mostrar janela** e **Tirar o som** aparecem mesmo quando o comando que abriu o programa já terminou.
+- **Painel do celular:** se a conexão for derrubada por um sinal ruim ou ao voltar para o painel, ele se reconecta sozinho em vez de dizer que foi aberto em outra tela.
+
 ## [0.113.1] - 2026-12-25
 
 ### Changed

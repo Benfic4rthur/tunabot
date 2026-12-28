@@ -1259,7 +1259,7 @@ export function JobWorkspacePage({
       >
         <div className="flex min-h-0 flex-col">
           {!stagesOpen && <JobActivity detail={detail} />}
-          <div ref={scrollArea} className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+          <div ref={scrollArea} className="min-h-16 flex-1 overflow-y-auto px-5 py-5">
             <div className="mx-auto max-w-3xl space-y-4">
               {isPreStart && (
                 <section className="rounded-2xl border border-white/[0.1] bg-[#17181c] p-5">
@@ -1567,7 +1567,7 @@ export function JobWorkspacePage({
                             <AgentAvatar agent={event.actor} size={24} />
                             <div className="min-w-0 flex-1">
                               <p className="mb-1 text-xs font-medium text-zinc-400">{providerLabel(event.actor)}</p>
-                              <MarkdownMessage
+                              <PauseAwareMessage
                                 text={message}
                                 activeBlock={reader.key === event.id ? reader.block : null}
                                 onOpenLink={openLink}
@@ -1704,6 +1704,7 @@ export function JobWorkspacePage({
                       )}
                     </div>
                   </div>
+                  {detail.savedTasks && detail.savedTasks.length > 0 && <StoppedTaskList tasks={detail.savedTasks} />}
                   <div className="flex flex-wrap justify-end gap-2">
                     {detail.quotaWait && onCancelQuotaWait && (
                       <button
@@ -1932,7 +1933,7 @@ export function JobWorkspacePage({
             </div>
           </div>
 
-          <div className={isTaskIntake ? "hidden" : "shrink-0 px-5 pb-4 pt-2"}>
+          <div className={isTaskIntake ? "hidden" : "flex min-h-0 shrink flex-col px-5 pb-4 pt-2 [&>*]:w-full"}>
             {isLockedApprovedCreation && (
               <section
                 aria-label="Trabalho de criação encerrado"
@@ -2773,7 +2774,7 @@ function AgentCrewStatus({
     <div
       role="status"
       aria-label="Estado dos agentes"
-      className={`mx-auto mb-2 max-w-3xl rounded-xl border px-3 py-2 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.06]" : "border-white/[0.07] bg-[#16171b]"}`}
+      className={`mx-auto mb-2 min-h-24 max-w-3xl overflow-y-auto rounded-xl border px-3 py-2 text-xs ${working ? "border-blue-400/30 bg-blue-500/[0.06]" : "border-white/[0.07] bg-[#16171b]"}`}
     >
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-end gap-1.5">
@@ -2847,7 +2848,7 @@ function AgentCrewStatus({
                   : `Ver ${previousUpdates.length} ${previousUpdates.length === 1 ? "atualização anterior" : "atualizações anteriores"}`}
               </button>
               {expandedUpdates && (
-                <ul className="mt-1.5 space-y-1 border-l border-blue-400/20 pl-2.5 text-[11px] text-zinc-300/85">
+                <ul className="mt-1.5 max-h-[24vh] space-y-1 overflow-y-auto border-l border-blue-400/20 pl-2.5 text-[11px] text-zinc-300/85">
                   {previousUpdates.map((item) => (
                     <li key={item} className="break-words leading-snug">
                       <FormattedText text={item} />
@@ -3016,6 +3017,11 @@ function AgentNowStrip({ action, tally }: { action: JobLiveAction; tally: JobLiv
   );
 }
 
+function showCurrentTask(list: HTMLOListElement | null): void {
+  const current = list?.querySelector<HTMLElement>("[aria-current]");
+  if (list && current) list.scrollTop = current.offsetTop - list.clientHeight / 2;
+}
+
 function AgentTaskList({
   agentLabel,
   tasks,
@@ -3064,12 +3070,17 @@ function AgentTaskList({
         {expanded ? "Ocultar lista de tarefas" : `Ver as ${tasks.length} tarefas`}
       </button>
       {expanded && (
-        <ol className="mt-1.5 space-y-1 border-l border-blue-400/20 pl-2.5 text-[11px]">
+        <ol
+          ref={showCurrentTask}
+          aria-label="Lista de tarefas"
+          className="relative mt-1.5 max-h-[30vh] space-y-1 overflow-y-auto border-l border-blue-400/20 pl-2.5 text-[11px]"
+        >
           {numbered.map(({ task, number, key }) => {
             const status = TASK_STATUS_MARK[task.status];
             return (
               <li
                 key={key}
+                aria-current={number - 1 === currentIndex ? "step" : undefined}
                 className={`flex gap-1.5 leading-snug ${task.status === "inProgress" ? "text-zinc-100" : "text-zinc-400"}`}
               >
                 <span aria-hidden="true" className={`w-3 shrink-0 text-center ${status.className}`}>
@@ -3079,6 +3090,78 @@ function AgentTaskList({
                 <span className="tabular-nums text-zinc-500">{number}.</span>
                 <span className={task.status === "completed" ? "line-through decoration-zinc-600" : ""}>
                   {plainMarkdownPreview(task.text)}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+const STOPPED_NOTE_MARK = "Onde parou:\n\n";
+
+/** Pause notices carry the agent's whole hand-off note: it stays folded so the conversation keeps only the essentials. */
+function PauseAwareMessage(props: React.ComponentProps<typeof MarkdownMessage>) {
+  const [open, setOpen] = useState(false);
+  const at = props.text.indexOf(STOPPED_NOTE_MARK);
+  if (at < 0 || !props.text.includes("O trabalho foi pausado antes de ela acabar"))
+    return <MarkdownMessage {...props} />;
+  const whole = open || (props.activeBlock ?? null) !== null;
+  return (
+    <>
+      <MarkdownMessage {...props} text={whole ? props.text : props.text.slice(0, at).trim()} />
+      <button
+        type="button"
+        aria-expanded={whole}
+        onClick={() => setOpen(!open)}
+        className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-blue-300 transition hover:text-blue-200"
+      >
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${whole ? "rotate-180" : ""}`} />
+        {whole ? "Fechar o recado do agente" : "Ver o recado do agente sobre onde parou"}
+      </button>
+    </>
+  );
+}
+
+function StoppedTaskList({ tasks }: { tasks: readonly JobLiveTask[] }) {
+  const [open, setOpen] = useState(false);
+  const done = tasks.filter((task) => task.status === "completed").length;
+  const active = tasks.findIndex((task) => task.status === "inProgress");
+  const stoppedAt = active >= 0 ? active : tasks.findIndex((task) => task.status !== "completed");
+  const numbered = tasks.map((task, index) => ({ task, number: index + 1, key: `${index + 1}. ${task.text}` }));
+  return (
+    <div className="rounded-xl border border-white/[0.08] bg-[#111214]/80">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-xs font-medium text-zinc-100 transition hover:bg-white/[0.03]"
+      >
+        <span>
+          Tarefas desta etapa: {done} de {tasks.length} {tasks.length === 1 ? "pronta" : "prontas"}
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ol className="space-y-1.5 border-t border-white/[0.07] px-3.5 py-3 text-xs">
+          {numbered.map(({ task, number, key }) => {
+            const finished = task.status === "completed";
+            const here = number - 1 === stoppedAt;
+            return (
+              <li key={key} className={`flex gap-2 leading-snug ${here ? "text-zinc-50" : "text-zinc-400"}`}>
+                <span
+                  aria-hidden="true"
+                  className={`w-3 shrink-0 text-center ${finished ? "text-emerald-300" : here ? "text-orange-300" : "text-zinc-500"}`}
+                >
+                  {finished ? "✓" : here ? "●" : "○"}
+                </span>
+                <span className="w-5 shrink-0 text-right tabular-nums text-zinc-500">{number}.</span>
+                <span className="min-w-0 break-words">
+                  {plainMarkdownPreview(task.text)}
+                  {here && <span className="ml-1.5 font-medium text-orange-300">Parou aqui</span>}
+                  {!here && <span className="sr-only">{finished ? " (pronta)" : " (falta)"}</span>}
                 </span>
               </li>
             );
