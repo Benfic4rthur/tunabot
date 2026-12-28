@@ -364,7 +364,7 @@ export class JobPhoneNotices {
 }
 
 function pendingNotice(issues: number): string {
-  return `As rodadas acabaram e ${pendingIssuesLabel(issues)}. Leia antes de aprovar.`;
+  return `A revisão terminou e ${pendingIssuesLabel(issues)}. Leia antes de aprovar.`;
 }
 
 function uploadState(job: JobSummary): string | null {

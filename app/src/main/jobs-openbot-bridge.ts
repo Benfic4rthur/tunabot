@@ -92,6 +92,9 @@ const LIVE_TURN_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
 const BACKGROUND_WAIT_NUDGE_MS = 5 * 60 * 1_000;
 const BACKGROUND_WAIT_NUDGE =
   "Aviso do TunaBot: você está há 5 minutos sem atividade. Se está esperando uma tarefa em segundo plano, confira agora se ela terminou e leia o resultado. Se ela travou, encerre só ela e siga sem repetir. Se ainda está rodando normalmente, continue esperando. Se não falta mais nada, dê a resposta final completa.";
+const TIME_LIMIT_REPEAT_MS = 10 * 60 * 1_000;
+const TIME_LIMIT_NOTICE =
+  "Aviso do TunaBot: o tempo desta etapa acabou. Não comece nenhum teste novo e não repita nenhum. Se há um teste rodando, encerre só ele. Limpe o que você criou e dê agora a resposta final completa, com o que já conferiu, a lista de todos os defeitos encontrados e o que ficou sem testar.";
 const POST_TURN_LIMIT_WAIT_MS = 150;
 const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
 const QUOTA_LOOKUP_TIMEOUT_MS = 8_000;
@@ -1104,6 +1107,11 @@ export function createOpenBotLiveBridge(
               }, BACKGROUND_WAIT_NUDGE_MS)
             : undefined;
         let nudgeTimer = armNudge();
+        const warnTime = () => {
+          void steerIntoTurn(service, activeAgentId, TIME_LIMIT_NOTICE).catch(() => false);
+          limitTimer = setTimeout(warnTime, TIME_LIMIT_REPEAT_MS);
+        };
+        let limitTimer = input.timeLimitMinutes ? setTimeout(warnTime, input.timeLimitMinutes * 60_000) : undefined;
         const waiting = new Map<AgentApproval["requestId"], JobPermission>();
         const reportPermissions = () => input.onPermissions?.([...waiting.values()]);
         const markActivity = () => {
@@ -1228,6 +1236,7 @@ export function createOpenBotLiveBridge(
           quotaWatch?.end();
           clearTimeout(timer);
           clearTimeout(nudgeTimer);
+          clearTimeout(limitTimer);
           for (const { id } of waiting.values()) permissions.delete(id);
           if (waiting.size > 0) {
             waiting.clear();

@@ -116,6 +116,7 @@ import {
 } from "./job-effort";
 import {
   type GitHubPublishStageContext,
+  type JobReviewScope,
   type JobStageContext,
   type JobStageExecutor,
   LocalSandboxStageExecutor,
@@ -2590,7 +2591,7 @@ export class JobService {
             confirmWorkspace: () => this.#confirmTaskFolder(job, workspace.path),
             protectedWorkspace,
             round: job.revisionRound,
-            fixesOnly: this.#fixesOnly(jobId),
+            reviewScope: this.#reviewScope(jobId),
             stageRole,
             providerId,
             providerLabel: jobProviderDisplayName(providerId),
@@ -3032,7 +3033,7 @@ export class JobService {
               stage: "gpt_evaluate",
               title:
                 pending.length > 0
-                  ? `As rodadas automáticas acabaram e ${pendingIssuesLabel(pending.length)}. A decisão é sua`
+                  ? `A revisão terminou e ${pendingIssuesLabel(pending.length)}. A decisão é sua`
                   : `${ctx.providerLabel} aprovou a revisão e encaminhou para sua decisão final`,
               body: result.summary,
               metadata: {
@@ -4188,15 +4189,16 @@ export class JobService {
     return this.getJob(job.id);
   }
 
-  /** Whether the evaluator, and not the user, opened the current round. */
-  #fixesOnly(jobId: string): boolean {
+  /** The full suite runs once per request; later rounds check only what they changed. */
+  #reviewScope(jobId: string): JobReviewScope {
     const opened = this.db
       .listTimelineEvents(jobId)
       .findLast(
         (event) =>
           event.metadata.nextRound !== undefined || event.metadata.followUp === true || event.stage === "gpt_plan",
       );
-    return opened?.metadata.decision === "request_corrections";
+    if (opened?.metadata.nextRound === undefined || opened.metadata.followUp === true) return "full";
+    return opened.metadata.decision === "request_corrections" ? "fixes" : "adjustment";
   }
 
   #flowContext(

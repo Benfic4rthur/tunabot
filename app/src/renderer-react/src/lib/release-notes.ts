@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.5",
+    date: "28/12/2026",
+    items: [
+      "Detalhe leve não abre mais outra rodada: ele aparece na aprovação e você decide se quer corrigir.",
+      "Quando a revisão passa do tempo, o TunaBot avisa para parar os testes e responder com o que já conferiu.",
+      "Um ajuste pequeno pedido por você é revisado só no que mudou.",
+    ],
+  },
+  {
     version: "0.113.4",
     date: "28/12/2026",
     items: [

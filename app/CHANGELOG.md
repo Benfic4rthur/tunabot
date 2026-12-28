@@ -6,6 +6,15 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.5] - 2026-12-28
+
+### Changed
+
+- **Detalhe leve não abre outra rodada:** se a revisão aprovou e só sobraram detalhes leves, eles aparecem na tela de aprovação e quem usa decide se quer corrigir. Defeito de verdade continua voltando para correção, com tudo numa lista só.
+- **Aviso de tempo na revisão:** ao passar de 40 minutos na revisão completa, ou de 15 na revisão de correções, o TunaBot manda parar os testes e responder com o que já foi conferido. O aviso se repete a cada 10 minutos.
+- **Ajuste pequeno, teste pequeno:** a revisão de um ajuste pedido na aprovação testa só o que mudou. A bateria completa só volta se a mudança for grande.
+- **Avaliação sem teste repetido:** quem avalia lê o parecer da revisão e não roda os testes de novo.
+
 ## [0.113.4] - 2026-12-28
 
 ### Changed

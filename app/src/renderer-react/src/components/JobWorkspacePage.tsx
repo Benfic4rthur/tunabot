@@ -1748,8 +1748,8 @@ export function JobWorkspacePage({
                       className="mt-3 rounded-xl border border-amber-400/40 bg-amber-400/[0.08] p-3.5 text-amber-50"
                     >
                       <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-200">
-                        <AlertTriangle className="h-4 w-4 shrink-0" />
-                        As rodadas acabaram e {pendingIssuesLabel(leftover.length)}
+                        <AlertTriangle className="h-4 w-4 shrink-0" />A revisão terminou e{" "}
+                        {pendingIssuesLabel(leftover.length)}
                       </h3>
                       <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed">
                         {leftover.map((issue) => (

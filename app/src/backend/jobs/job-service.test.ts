@@ -254,6 +254,10 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         const reviewer = calls.find((call) => call.role === "review");
         expect(reviewer?.prompt).toContain("O teste mais completo é seu");
         expect(reviewer?.prompt).toContain("Resposta de quem implementou:");
+        expect(reviewer?.prompt).toContain('liste em "Ressalvas leves"');
+        const evaluator = calls.find((call) => call.role === "evaluate");
+        expect(evaluator?.prompt).toContain("não rode testes, não abra o programa");
+        expect(evaluator?.prompt).toContain("não abra outra rodada");
         expect(implementers()[2]?.prompt).toContain("1. [x] Montar o motor");
         expect(implementers()[2]?.prompt).toContain("exatamente a lista acima");
         expect(implementers()[2]?.prompt).toContain("se uma delas cancelou, adiou ou mudou algum item");
@@ -1081,7 +1085,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
     const env = createTempWorkspace();
     const base = new LocalSandboxStageExecutor({ stepDelayMs: 0 });
     const notes: string[][] = [];
-    const fixesOnly: Array<boolean | undefined> = [];
+    const scopes: Array<string | undefined> = [];
     const executor: JobStageExecutor = {
       getProviderAvailability: () => base.getProviderAvailability(),
       runGptPlan: (ctx) => base.runGptPlan(ctx),
@@ -1091,7 +1095,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       },
       runGptEvaluate: (ctx) => base.runGptEvaluate(ctx),
       runAntigravityReview: async (ctx) => {
-        fixesOnly.push(ctx.fixesOnly);
+        scopes.push(ctx.reviewScope);
         return {
           verdict: ctx.round < 3 ? "changes_requested" : "approved",
           summary: "Revisão",
@@ -1131,8 +1135,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       service.decideApproval({ jobId, approved: false });
       await service.waitForIdle(jobId);
       expect(notes.at(-1)?.join("\n")).toContain("pendente na rodada anterior");
-      // Só a correção pedida pela avaliação tem revisão curta; o pedido do usuário volta à completa.
-      expect(fixesOnly).toEqual([false, true, false]);
+      expect(scopes).toEqual(["full", "fixes", "adjustment"]);
       expect(pendingIssues(service.getJob(jobId))).toEqual([]);
     } finally {
       await service.dispose();

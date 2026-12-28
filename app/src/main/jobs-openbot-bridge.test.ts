@@ -1272,6 +1272,31 @@ describe("createOpenBotLiveBridge", () => {
       }
     });
 
+    it("tells a review that ran out of time to answer with what it has", async () => {
+      const env = createFakeEnvironment({ keepsWorking: true });
+      const bridge = createOpenBotLiveBridge(env.service, env.folders);
+      const controller = new AbortController();
+      vi.useFakeTimers();
+      try {
+        const turn = bridge
+          .runIsolatedProviderTurn({ ...work, timeLimitMinutes: 3, signal: controller.signal })
+          .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+        expect(env.notices).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+        expect(env.notices).toHaveLength(1);
+        expect(JSON.stringify(env.notices)).toContain("o tempo desta etapa acabou");
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        expect(env.notices).toHaveLength(2);
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(20 * 60_000);
+        await turn;
+        expect(env.notices).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("shows what the agent asks to do and waits for the user without giving up", async () => {
       const env = createFakeEnvironment({ keepsWorking: true });
       const bridge = createOpenBotLiveBridge(env.service, env.folders);

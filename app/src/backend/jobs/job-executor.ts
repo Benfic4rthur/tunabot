@@ -36,7 +36,7 @@ const CLEANUP_RULE =
   "Janelas e programas: feche tudo o que você abrir para testar (janelas do aplicativo, navegadores, servidores, emuladores e processos em segundo plano) assim que cada teste terminar, e confira antes da resposta final que nada seu ficou aberto. Prefira testar sem mostrar janela quando der o mesmo resultado, e abra uma de cada vez. Encerre só o que você mesmo abriu, pelo número do processo guardado ao abrir: nunca encerre por nome, porque o usuário pode estar usando o mesmo programa. A única exceção é quando o usuário pediu para ver o resultado: aí deixe aberto só o necessário e avise o que ficou aberto.";
 
 const TEST_TIME_RULE =
-  "Tempo de teste: a franquia do usuário é para o trabalho, não para ficar testando. Quem testa é um script; você só lê o resultado. Rode os testes num único comando, com uma saída curta que diga se passou ou qual foi o erro. O que passou está aprovado: não rode de novo na mesma etapa, a não ser que o código daquela parte mude depois. Enquanto o script roda, espere o comando terminar sem comentar e sem ficar consultando o andamento. Não crie testes demorados nem repita medição para melhorar números que já atendem ao pedido. Quando o pedido ou o plano manda testar tudo, abrir o programa ou medir desempenho, isso vale para o trabalho inteiro e é dividido: quem implementa faz o mínimo e o revisor faz o resto. Só passe dos limites do seu papel se o usuário pedir isso a você pelo nome.";
+  "Tempo de teste: a franquia do usuário é para o trabalho, não para ficar testando. Quem testa é um script; você só lê o resultado. Rode os testes num único comando, com uma saída curta que diga se passou ou qual foi o erro. O que passou está aprovado: não rode de novo na mesma etapa, a não ser que o código daquela parte mude depois. Se a etapa foi interrompida e retomada, continue de onde parou e não repita o que já tinha passado. Enquanto o script roda, espere o comando terminar sem comentar e sem ficar consultando o andamento. Não crie testes demorados nem repita medição para melhorar números que já atendem ao pedido. Quando o pedido ou o plano manda testar tudo, abrir o programa ou medir desempenho, isso vale para o trabalho inteiro e é dividido: quem implementa faz o mínimo e o revisor faz o resto. Só passe dos limites do seu papel se o usuário pedir isso a você pelo nome.";
 
 const PLAN_TEST_RULE =
   "No plano, separe os testes por papel: na implementação, só conferir por script o que mudou; na revisão, a bateria completa, o programa aberto, as medições de desempenho e as fotos finais. Nunca ponha essas partes nas tarefas de quem implementa, mesmo que o pedido diga para testar tudo antes de entregar.";
@@ -51,9 +51,30 @@ const REVIEW_TEST_RULE =
 const REVIEW_AGAIN_TEST_RULE =
   "Esta é uma revisão de correções: a entrega inteira já foi revisada, e o que passou antes continua aprovado. Teste só o que esta rodada mudou, em até 10 minutos no total. Rode a verificação de tipos, o lint e os testes de unidade uma vez, se forem rápidos, e, dos testes que abrem o programa, só os ligados às correções e os que falharam na revisão anterior. Falhou: anote, siga para o próximo e, no fim, repita só ele, sozinho, uma única vez. Não rode de novo a bateria completa que abre o programa, não meça desempenho outra vez e não refaça fotos nem conferências que já passaram, a não ser que a correção mexa exatamente nisso. Se a revisão anterior deixou algum teste sem rodar, rode agora só esse. Acabou o tempo: dê o veredicto com o que já tem. Liste de uma vez todos os defeitos, com os passos para repetir, e diga o que ficou sem testar. Não corrija você mesmo.";
 
-function testRules(role: JobWorkflowRole, fixesOnly: boolean): string[] {
+/** The user asked for something after seeing the reviewed delivery: it can be tiny or large. */
+const REVIEW_ADJUSTMENT_TEST_RULE =
+  "Esta é a revisão de um ajuste que o usuário pediu depois de uma entrega já revisada, e o que passou antes continua aprovado. O teste segue o tamanho da mudança. Se o ajuste é pequeno ou fica em uma parte do programa, rode a verificação de tipos, o lint e os testes de unidade uma vez e, dos testes que abrem o programa, só os ligados ao que mudou, em até 10 minutos no total. Só se o ajuste mexe em várias partes do programa ou em algo que todas usam, rode a bateria completa, uma vez, até o fim, em até 30 minutos no total. Falhou: anote, siga para o próximo e, no fim, repita só o que falhou, sozinho, uma única vez. Não meça desempenho nem refaça fotos do que não mudou. Acabou o tempo: dê o veredicto com o que já tem. Liste de uma vez todos os defeitos, com os passos para repetir, e diga o que ficou sem testar. Não corrija você mesmo.";
+
+const REVIEW_VERDICT_RULE =
+  'Escreva "Veredicto: Correções necessárias" só se houver defeito que o usuário vai sentir no uso normal: algo pedido que não funciona, algo que funcionava e quebrou, travamento, perda de dados ou falha de segurança. Detalhe leve, melhoria e caso raro não pedem outra rodada: escreva "Veredicto: Aprovado" e liste em "Ressalvas leves", um por linha.';
+
+const EVALUATE_TEST_RULE =
+  "Você avalia o que a revisão já testou: não rode testes, não abra o programa e não refaça a revisão. Leia o parecer e, se precisar, só o trecho do código ligado a um achado.";
+
+export type JobReviewScope = "full" | "fixes" | "adjustment";
+
+const REVIEW_SCOPE_RULES: Record<JobReviewScope, string> = {
+  full: REVIEW_TEST_RULE,
+  fixes: REVIEW_AGAIN_TEST_RULE,
+  adjustment: REVIEW_ADJUSTMENT_TEST_RULE,
+};
+
+const REVIEW_LIMIT_MINUTES: Record<JobReviewScope, number> = { full: 40, fixes: 15, adjustment: 40 };
+
+function testRules(role: JobWorkflowRole, reviewScope: JobReviewScope): string[] {
   if (role === "implement") return [TEST_TIME_RULE, IMPLEMENT_TEST_RULE];
-  if (role === "review") return [TEST_TIME_RULE, fixesOnly ? REVIEW_AGAIN_TEST_RULE : REVIEW_TEST_RULE];
+  if (role === "review") return [TEST_TIME_RULE, REVIEW_SCOPE_RULES[reviewScope], REVIEW_VERDICT_RULE];
+  if (role === "evaluate") return [EVALUATE_TEST_RULE];
   if (role === "plan") return [TEST_TIME_RULE, PLAN_TEST_RULE];
   return [TEST_TIME_RULE];
 }
@@ -65,7 +86,7 @@ export interface JobStageContext {
   projectPath: string;
   round: number;
   /** This round only fixes what the last review found; a request from the user gets the full review. */
-  fixesOnly?: boolean;
+  reviewScope?: JobReviewScope;
   stageRole: JobWorkflowRole;
   providerId: AgentProviderId;
   providerLabel: string;
@@ -617,6 +638,8 @@ export interface OpenBotLiveBridge {
     protectedWorkspace?: boolean;
     existingAgentId?: string;
     disposable?: boolean;
+    /** After this many minutes the agent is told to stop testing and answer with what it has. */
+    timeLimitMinutes?: number;
     ignoreLowQuota?: boolean;
     prompt: string;
     signal: AbortSignal;
@@ -732,7 +755,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
       basePrompt,
       ...(isAnswer
         ? [ANSWER_RULE]
-        : [CLEANUP_RULE, ...testRules(ctx.stageRole, ctx.fixesOnly === true), PORTUGUESE_PROGRESS_RULE]),
+        : [CLEANUP_RULE, ...testRules(ctx.stageRole, ctx.reviewScope ?? "full"), PORTUGUESE_PROGRESS_RULE]),
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -749,6 +772,9 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         protectedWorkspace: ctx.protectedWorkspace ?? false,
         existingAgentId: ctx.sessionMap[mapKey],
         disposable: isAnswer,
+        ...(ctx.stageRole === "review" && !isAnswer && !sessionScope
+          ? { timeLimitMinutes: REVIEW_LIMIT_MINUTES[ctx.reviewScope ?? "full"] }
+          : {}),
         ignoreLowQuota: ctx.ignoreLowQuota ?? false,
         prompt: delivered.prompt,
         signal: ctx.signal,
@@ -922,6 +948,9 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     const escalationPromptLines =
       ctx.round < ctx.job.maxRevisionRounds
         ? [
+            `Outra rodada custa franquia e tempo do usuário. Peça correções só para defeito que ele vai sentir no uso normal: algo pedido que não funciona, algo que funcionava e quebrou, travamento, perda de dados ou falha de segurança. Se a revisão aprovou e só sobraram detalhes leves ou casos raros, não abra outra rodada: inicie com "Decisão: Pronto para aprovação", escreva na linha seguinte "Pendências: Sim" e liste logo abaixo cada um, um item por linha começando com "- ", em português simples: o problema, o que o usuário vai notar e se é leve. Quem decide se corrige é ele. Se não sobrou nada, escreva "Pendências: Nenhuma".`,
+            `Se pedir correções, junte todos os defeitos numa lista só, inclusive os leves, para resolver tudo de uma vez.`,
+            `A próxima revisão confere só as correções, então o normal é manter o esforço dela.`,
             `Se solicitar correções, avalie de forma contextual (sem depender apenas de número de arquivos, linhas ou achados) se a próxima auditoria de ${reviewerLabel} deve aumentar o nível de esforço em 1 grau.`,
             `Considere: gravidade, impacto funcional, risco de regressão, segurança, complexidade das correções, abrangência arquitetural e reincidência de problemas anteriores.`,
             `Para problemas triviais, mantenha o esforço atual e escreva "Escalonamento da revisão: Manter".`,
