@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.13] - 2026-12-28
+
+### Changed
+
+- **Cores das barras de progresso:** a barra "Trabalho inteiro da rodada" agora tem a cor do mascote do agente que está trabalhando, e a barra "Esta etapa" ficou em cor neutra. Na versão anterior estava ao contrário.
+
 ## [0.113.12] - 2026-12-28
 
 ### Changed

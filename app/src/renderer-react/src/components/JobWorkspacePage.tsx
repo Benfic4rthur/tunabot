@@ -2848,15 +2848,15 @@ function AgentCrewStatus({
             label={jobEstimate.label}
             percent={jobEstimate.percent}
             note={jobEstimate.note}
-            barColor="#a1a1aa"
-            valueColor="#e4e4e7"
+            barColor={activeColors.solid}
+            valueColor={activeColors.text}
           />
           <ProgressMeter
             label={`${flow ? "Esta fase" : "Esta etapa"} (${activeStageLabel.toLowerCase()})`}
             percent={stageEstimate.percent}
             note={stageEstimate.hint}
-            barColor={activeColors.solid}
-            valueColor={activeColors.text}
+            barColor="#a1a1aa"
+            valueColor="#e4e4e7"
           />
         </div>
       )}
