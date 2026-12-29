@@ -2,6 +2,7 @@ import type { JobDetail, JobTimelineEvent, JobTurnUsage } from "@openbot/contrac
 import { actorForStage } from "@openbot/contracts/job-view";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useAgentColors } from "../lib/agent-colors";
 import { providerLabel } from "../lib/stage-meta";
 import { AgentAvatar } from "./AgentAvatar";
 import { type LinkOpener, MarkdownMessage } from "./MarkdownMessage";
@@ -47,8 +48,9 @@ function cleanPreviewLine(line: string): string {
 export function JobActivity({ detail }: { detail: JobDetail }) {
   const { job, timeline } = detail;
   const stage = job.currentStage;
-  if (job.status !== "running" || !stage || stage === "user_approval") return null;
-  const actor = actorForStage(stage, job.roleAssignments);
+  const actor = stage ? actorForStage(stage, job.roleAssignments) : null;
+  const colors = useAgentColors(actor);
+  if (job.status !== "running" || !stage || stage === "user_approval" || !actor) return null;
   const flow = detail.work?.flow ?? null;
   const runningPhase = flow?.phases.find((phase) => phase.state === "running") ?? null;
   const role = flow ? (FLOW_ROLES[flow.kind] ?? roles[stage][0]) : roles[stage][0];
@@ -67,15 +69,17 @@ export function JobActivity({ detail }: { detail: JobDetail }) {
         <AgentAvatar agent={actor} size={68} mood="working" />
         <svg aria-hidden="true" viewBox="0 0 96 34" className="absolute bottom-0 w-20" fill="none">
           <rect x="14" y="1" width="68" height="29" rx="5" fill="#252c36" stroke="#657182" strokeWidth="2" />
-          <path d="M40 10L46 15L40 20" stroke="#87ead7" strokeWidth="2.5" strokeLinecap="round" />
-          <path className="motion-safe:animate-pulse" d="M50 20H57" stroke="#87ead7" strokeWidth="2.5" />
+          <path d="M40 10L46 15L40 20" stroke={colors.text} strokeWidth="2.5" strokeLinecap="round" />
+          <path className="motion-safe:animate-pulse" d="M50 20H57" stroke={colors.text} strokeWidth="2.5" />
           <path d="M5 29H91L85 33H11Z" fill="#94a3b8" />
         </svg>
       </div>
       <p className="text-lg font-semibold text-zinc-100">
         {role} · {providerLabel(actor)}
       </p>
-      <p className="line-clamp-2 px-5 text-sm text-teal-200">{action}…</p>
+      <p className="line-clamp-2 px-5 text-sm" style={{ color: colors.text }}>
+        {action}…
+      </p>
     </div>
   );
 }

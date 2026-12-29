@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.12",
+    date: "28/12/2026",
+    items: [
+      "O texto da atividade, o notebook e a barra da etapa agora têm a cor do mascote de quem está trabalhando.",
+      "Se você trocar a cor de um mascote, eles mudam junto. A barra do trabalho inteiro ficou em cor neutra.",
+    ],
+  },
+  {
     version: "0.113.11",
     date: "28/12/2026",
     items: [

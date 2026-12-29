@@ -1,10 +1,13 @@
 import type { JobTimelineEvent } from "@openbot/contracts/ipc-jobs";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetAgentAppearances, updateAgentAppearance } from "../lib/agent-appearance";
+import { useAgentColors } from "../lib/agent-colors";
 import { StageReceipt } from "./JobActivity";
 
 afterEach(() => {
   cleanup();
+  resetAgentAppearances();
 });
 
 function makeEvent(overrides: Partial<JobTimelineEvent>): JobTimelineEvent {
@@ -103,5 +106,20 @@ describe("StageReceipt", () => {
 
     expect(screen.queryByText(/PRONTO_PARA_APROVACAO/)).toBeNull();
     expect(screen.getByText(/Pronto para aprovação/)).toBeInTheDocument();
+  });
+});
+
+function AgentColorProbe() {
+  return <p>{useAgentColors("claude").text}</p>;
+}
+
+describe("useAgentColors", () => {
+  it("acompanha a cor que o mascote do agente tem agora", () => {
+    render(<AgentColorProbe />);
+    expect(screen.getByText(/#8b5cf6/u)).toBeTruthy();
+    act(() => {
+      updateAgentAppearance("claude", { color: "#f97316" });
+    });
+    expect(screen.getByText(/#f97316/u)).toBeTruthy();
   });
 });

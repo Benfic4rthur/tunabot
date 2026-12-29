@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.12] - 2026-12-28
+
+### Changed
+
+- **Cor de quem está trabalhando:** o texto da atividade atual, o notebook do mascote e a barra "Esta etapa" agora usam a cor do mascote do agente que está trabalhando. Se você trocar a cor de um mascote, eles mudam junto. A barra "Trabalho inteiro da rodada" ficou em cor neutra, porque é do trabalho todo. Antes o texto era sempre verde e parecia que o trabalho já estava com o Antigravity.
+
 ## [0.113.11] - 2026-12-28
 
 ### Changed

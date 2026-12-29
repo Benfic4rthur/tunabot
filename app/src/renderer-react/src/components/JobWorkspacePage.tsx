@@ -67,6 +67,7 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAgentColors } from "../lib/agent-colors";
 import { useDictation } from "../lib/dictation";
 import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictation-preference";
 import type { GitHubConnectorRepository, GitHubConnectorStatus } from "../lib/github-api";
@@ -2766,6 +2767,7 @@ function AgentCrewStatus({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const crew = [...new Set([assignments.plan, assignments.implement, assignments.review, assignments.evaluate])];
   const working = activeActor !== null && activeActor !== "user";
+  const activeColors = useAgentColors(activeActor);
   const previousUpdates =
     liveActivity && liveActivity.updates.length > 1 ? liveActivity.updates.slice(0, -1).reverse() : [];
 
@@ -2846,15 +2848,15 @@ function AgentCrewStatus({
             label={jobEstimate.label}
             percent={jobEstimate.percent}
             note={jobEstimate.note}
-            barClass="bg-teal-400"
-            valueClass="text-teal-200"
+            barColor="#a1a1aa"
+            valueColor="#e4e4e7"
           />
           <ProgressMeter
             label={`${flow ? "Esta fase" : "Esta etapa"} (${activeStageLabel.toLowerCase()})`}
             percent={stageEstimate.percent}
             note={stageEstimate.hint}
-            barClass="bg-sky-400"
-            valueClass="text-sky-200"
+            barColor={activeColors.solid}
+            valueColor={activeColors.text}
           />
         </div>
       )}
@@ -2953,20 +2955,22 @@ function ProgressMeter({
   label,
   percent,
   note,
-  barClass,
-  valueClass,
+  barColor,
+  valueColor,
 }: {
   label: string;
   percent: number;
   note: string;
-  barClass: string;
-  valueClass: string;
+  barColor: string;
+  valueColor: string;
 }) {
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between gap-2 text-[11px] text-blue-100/85">
         <span className="truncate">{label}</span>
-        <span className={`font-mono font-semibold tabular-nums ${valueClass}`}>{percent}%</span>
+        <span className="font-mono font-semibold tabular-nums" style={{ color: valueColor }}>
+          {percent}%
+        </span>
       </div>
       <div
         role="progressbar"
@@ -2977,8 +2981,8 @@ function ProgressMeter({
         className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.08]"
       >
         <div
-          style={{ width: `${percent}%` }}
-          className={`h-full rounded-full transition-all duration-700 ${barClass}`}
+          style={{ width: `${percent}%`, backgroundColor: barColor }}
+          className="h-full rounded-full transition-all duration-700"
         />
       </div>
       <p className="mt-0.5 text-[10px] text-zinc-500">{note}</p>
