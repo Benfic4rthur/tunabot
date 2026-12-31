@@ -8,7 +8,6 @@ function isAgentSentence(paragraph: string): boolean {
   return SENTENCE.test(paragraph) && (paragraph.match(PORTUGUESE)?.length ?? 0) >= 2;
 }
 
-// Antigravity puts the raw output of a finished command at the start of its own message.
 export function hideBackgroundTaskOutput(text: string): string {
   if (!HEADER.test(text)) return text;
   const paragraphs = text.split(/\n{2,}/u);

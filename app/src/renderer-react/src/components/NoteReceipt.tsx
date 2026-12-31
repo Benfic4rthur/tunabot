@@ -2,7 +2,6 @@ import type { JobTimelineEvent } from "@openbot/contracts/ipc-jobs";
 import { Check, CheckCheck, type LucideIcon } from "lucide-react";
 import { formatShortTime } from "../lib/stage-meta";
 
-// A stage gets the saved messages of its own request when it starts. The phases of an analysis do not.
 function nextStageStart(events: readonly JobTimelineEvent[]): JobTimelineEvent | null {
   const next = events.find((event) => event.kind === "stage_started" || event.metadata.followUp === true);
   return next?.kind === "stage_started" && !next.metadata.flowKind ? next : null;
