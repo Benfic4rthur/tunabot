@@ -31,6 +31,25 @@ describe("receipt of a note sent while the job is paused", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/^Recado entregue ao agente às/u);
   });
 
+  it("replaces the warning when the next stage gets the message, but not in another request", () => {
+    const missed = event("2", {
+      kind: "agent_action",
+      title: "Claude ainda não recebeu sua mensagem",
+      metadata: { receiptFor: "1", delivered: false },
+    });
+    const started = event("4", { kind: "stage_started" });
+    const view = render(<NoteReceipt timeline={[note, missed]} index={0} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Claude ainda não recebeu sua mensagem");
+    view.rerender(<NoteReceipt timeline={[note, missed, started]} index={0} />);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Recado entregue ao agente às/u);
+    const newRequest = event("3", { kind: "user_message", metadata: { followUp: true } });
+    view.rerender(<NoteReceipt timeline={[note, missed, newRequest, started]} index={0} />);
+    expect(screen.getByRole("status")).toHaveTextContent("ainda não recebeu");
+    const analysis = event("4", { kind: "stage_started", metadata: { flowKind: "audit" } });
+    view.rerender(<NoteReceipt timeline={[note, missed, analysis]} index={0} />);
+    expect(screen.getByRole("status")).toHaveTextContent("ainda não recebeu");
+  });
+
   it("stays quiet for a message that was answered", () => {
     render(<NoteReceipt timeline={[note, event("2", { title: "Resposta", body: "Sim." })]} index={0} />);
     expect(screen.queryByRole("status")).toBeNull();

@@ -2,9 +2,21 @@ import type { JobTimelineEvent } from "@openbot/contracts/ipc-jobs";
 import { Check, CheckCheck, type LucideIcon } from "lucide-react";
 import { formatShortTime } from "../lib/stage-meta";
 
+// A stage gets the saved messages of its own request when it starts. The phases of an analysis do not.
+function nextStageStart(events: readonly JobTimelineEvent[]): JobTimelineEvent | null {
+  const next = events.find((event) => event.kind === "stage_started" || event.metadata.followUp === true);
+  return next?.kind === "stage_started" && !next.metadata.flowKind ? next : null;
+}
+
+function handedOverText(event: JobTimelineEvent): string {
+  return `Recado entregue ao agente às ${formatShortTime(event.createdAt)}.`;
+}
+
 export function NoteReceipt({ timeline, index }: { timeline: readonly JobTimelineEvent[]; index: number }) {
   const live = timeline.findLast((event) => event.metadata.receiptFor === timeline[index]?.id);
-  if (live?.metadata.delivered === false)
+  if (live?.metadata.delivered === false) {
+    const handedOver = nextStageStart(timeline.slice(timeline.indexOf(live) + 1));
+    if (handedOver) return <Receipt icon={CheckCheck} text={handedOverText(handedOver)} />;
     return (
       <p
         role="status"
@@ -13,16 +25,12 @@ export function NoteReceipt({ timeline, index }: { timeline: readonly JobTimelin
         {live.title}. Para entregar agora, clique em Pausar com segurança e depois em Retomar de onde parou.
       </p>
     );
+  }
   if (live) return <Receipt icon={CheckCheck} text={`${live.title} em ${formatShortTime(live.createdAt)}.`} />;
   const receipt = timeline[index + 1];
   if (!timeline[index]?.metadata.note || !receipt?.title.endsWith("registrou sua observação")) return null;
-  const delivered = timeline.slice(index + 2).find((event) => event.kind === "stage_started");
-  return (
-    <Receipt
-      icon={delivered ? CheckCheck : Check}
-      text={delivered ? `Recado entregue ao agente às ${formatShortTime(delivered.createdAt)}.` : receipt.body}
-    />
-  );
+  const delivered = nextStageStart(timeline.slice(index + 2));
+  return <Receipt icon={delivered ? CheckCheck : Check} text={delivered ? handedOverText(delivered) : receipt.body} />;
 }
 
 function Receipt({ icon: Icon, text }: { icon: LucideIcon; text: string }) {

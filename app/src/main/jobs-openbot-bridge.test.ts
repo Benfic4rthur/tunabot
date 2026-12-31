@@ -498,6 +498,32 @@ describe("extractLiveActivity", () => {
   });
 });
 
+describe("background task output of Antigravity", () => {
+  const said = (id: string, text: string) => ({ id, author: "assistant", text });
+  const raw = (output: string) =>
+    `\n\n\nSubject: Background task completed\nTask ID: a9db7339/task-49\nExit code: 0\nOutput:\n${output}`;
+  const tests = raw("=== TIPOS ===\n\n> tsc --noEmit\n\n Test Files  1 failed | 109 passed (110)\n\nunit_exit=1\n");
+  const done = "Um comando em segundo plano terminou. Conferindo o resultado.";
+
+  it("shows one short line instead of the raw output", () => {
+    expect(extractLiveActivity([said("1", tests)], new Set(), "").updates).toEqual([done]);
+    expect(extractLiveActivity([], new Set(), tests).summary).toBe(done);
+    const messages = [said("1", tests), said("2", "Os testes passaram."), said("3", tests)];
+    expect(extractLiveActivity(messages, new Set(), "").updates).toEqual(["Os testes passaram.", done]);
+  });
+
+  it("keeps what the agent wrote after the raw output", () => {
+    const written = "A Roleta em inglês passou com os textos corretos. Vou conferir as fotos.\n\n- Navia VI\n- Ratum I";
+    const text = raw(`ROLETA_EN: {"titulo":"Chaos Roulette"}\n}\n\n${written}`);
+    expect(extractLiveActivity([said("1", text)], new Set(), "").updates).toEqual([written]);
+  });
+
+  it("leaves a message that only mentions a task as it is", () => {
+    const text = "O comando terminou.\n\nSubject: Background task completed\nTask ID: 1";
+    expect(extractLiveActivity([said("1", text)], new Set(), "").summary).toBe(text);
+  });
+});
+
 describe("createOpenBotLiveBridge", () => {
   it("removes the agent of a side answer and keeps the agent of a stage", async () => {
     const { service, folders, deletedAgents } = createFakeEnvironment();

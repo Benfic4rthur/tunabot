@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.14] - 2026-12-31
+
+### Fixed
+
+- **Texto em inglês durante a revisão:** quando um comando do Antigravity terminava em segundo plano, o painel mostrava a saída inteira dele, com caminhos de arquivo e listas de testes. Agora aparece uma linha curta em português, ou só o que o agente escreveu sobre o resultado.
+- **Aviso de mensagem não recebida:** o aviso amarelo continuava na tela mesmo depois de o agente receber a mensagem na etapa seguinte ou ao retomar o trabalho. Agora ele é trocado pela confirmação de entrega, com o horário.
+
 ## [0.113.13] - 2026-12-28
 
 ### Changed

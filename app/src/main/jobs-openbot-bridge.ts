@@ -45,6 +45,7 @@ import { describePermission } from "../backend/jobs/job-permission";
 import { QuotaExhaustedError } from "../backend/jobs/job-quota-wait";
 import { canConfineProcesses } from "../backend/process-confinement";
 import type { AgentFolders } from "./agent-folders";
+import { BACKGROUND_TASK_DONE, hideBackgroundTaskOutput } from "./background-task-output";
 import {
   forcedQuotaNotice,
   QuotaWatch,
@@ -361,13 +362,15 @@ export function extractLiveActivity(
   let tasks: JobLiveTask[] | null = null;
   const updates: string[] = [];
   for (const message of visible) {
-    const { note, tasks: listed } = splitChecklist(message.text);
+    const { note, tasks: listed } = splitChecklist(hideBackgroundTaskOutput(message.text));
     if (listed.length > 0) tasks = listed;
     const line = formattedActivityText(note);
     if (!line) continue;
+    const earlier = line === BACKGROUND_TASK_DONE ? updates.indexOf(line) : -1;
+    if (earlier >= 0) updates.splice(earlier, 1);
     if (updates.at(-1) !== line) updates.push(line);
   }
-  const trimmedFallback = formattedActivityText(splitChecklist(fallbackDetail).note);
+  const trimmedFallback = formattedActivityText(splitChecklist(hideBackgroundTaskOutput(fallbackDetail)).note);
   const recent = updates.slice(-LIVE_ACTIVITY_LIMIT);
   const summary = recent.at(-1) ?? trimmedFallback;
   if (trimmedFallback && recent.length === 0) {

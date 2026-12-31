@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.14",
+    date: "31/12/2026",
+    items: [
+      "O painel não mostra mais a saída crua em inglês quando um comando do Antigravity termina.",
+      "O aviso amarelo de mensagem não recebida agora vira confirmação quando o agente recebe a mensagem.",
+    ],
+  },
+  {
     version: "0.113.13",
     date: "28/12/2026",
     items: [
