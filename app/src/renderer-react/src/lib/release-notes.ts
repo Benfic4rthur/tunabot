@@ -6,6 +6,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.17",
+    date: "31/12/2026",
+    items: ["O painel não mostra mais o pensamento em inglês do Antigravity enquanto ele espera um teste terminar."],
+  },
+  {
     version: "0.113.16",
     date: "31/12/2026",
     items: [

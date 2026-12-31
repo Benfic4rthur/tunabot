@@ -54,6 +54,7 @@ import {
   quotaState,
   readPauseNote,
 } from "./job-quota-watch";
+import { AGENT_WAITING, hideLeakedReasoning } from "./leaked-reasoning";
 
 export interface LiveBridgeAgentService
   extends Pick<
@@ -362,7 +363,7 @@ export function extractLiveActivity(
   let tasks: JobLiveTask[] | null = null;
   const updates: string[] = [];
   for (const message of visible) {
-    const { note, tasks: listed } = splitChecklist(hideBackgroundTaskOutput(message.text));
+    const { note, tasks: listed } = splitChecklist(hideLeakedReasoning(hideBackgroundTaskOutput(message.text)));
     if (listed.length > 0) tasks = listed;
     const line = formattedActivityText(note);
     if (!line) continue;
@@ -370,7 +371,10 @@ export function extractLiveActivity(
     if (earlier >= 0) updates.splice(earlier, 1);
     if (updates.at(-1) !== line) updates.push(line);
   }
-  const trimmedFallback = formattedActivityText(splitChecklist(hideBackgroundTaskOutput(fallbackDetail)).note);
+  const shownFallback = hideLeakedReasoning(hideBackgroundTaskOutput(fallbackDetail));
+  const trimmedFallback = formattedActivityText(
+    splitChecklist(shownFallback || (fallbackDetail.trim() ? AGENT_WAITING : "")).note,
+  );
   const recent = updates.slice(-LIVE_ACTIVITY_LIMIT);
   const summary = recent.at(-1) ?? trimmedFallback;
   if (trimmedFallback && recent.length === 0) {

@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.17] - 2026-12-31
+
+### Fixed
+
+- **Pensamento do agente na tela:** o Antigravity às vezes escrevia no painel, em inglês, a própria dúvida sobre como responder enquanto um teste rodava. O painel agora esconde esse texto e mantém a última atualização útil, e o pedido ao agente ficou mais claro.
+
 ## [0.113.16] - 2026-12-31
 
 ### Changed

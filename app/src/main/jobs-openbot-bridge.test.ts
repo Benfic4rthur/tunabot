@@ -524,6 +524,33 @@ describe("background task output of Antigravity", () => {
   });
 });
 
+describe("reasoning leaked by Antigravity", () => {
+  const said = (id: string, text: string) => ({ id, author: "assistant", text });
+  const leaked =
+    'Testing in progress... (Actually, instruction says: "When nothing needs a user-facing answer, end without text or a placeholder." Let me output empty/minimal? Wait: I can\'t send an empty text if the API requires content, or maybe I can just end turn silently? Wait: the user prompt says: "Enquanto o script roda, espere o comando terminar sem comentar e sem ficar consultando o andamento." So I MUST NOT comment! Let\'s emit empty';
+
+  it("keeps the last real update instead of the reasoning", () => {
+    const messages = [said("1", "Vou medir as catástrofes."), said("2", leaked)];
+    expect(extractLiveActivity(messages, new Set(), leaked).updates).toEqual(["Vou medir as catástrofes."]);
+    const mixed = `${leaked}\n\nOs testes passaram.`;
+    expect(extractLiveActivity([said("1", mixed)], new Set(), "").summary).toBe("Os testes passaram.");
+  });
+
+  it("shows a short line when there is nothing else to show", () => {
+    expect(extractLiveActivity([said("1", leaked)], new Set(), leaked).summary).toBe(
+      "Trabalho em andamento. Aguardando o próximo resultado.",
+    );
+  });
+
+  it("keeps a quoted English error and a plain English update", () => {
+    for (const text of [
+      'O teste falhou com "Actually, let me retry: the file is not there" no arquivo de log. Vou corrigir a espera do menu e rodar de novo.',
+      "The build is ready and the tests passed.",
+    ])
+      expect(extractLiveActivity([said("1", text)], new Set(), "").summary).toBe(text);
+  });
+});
+
 describe("createOpenBotLiveBridge", () => {
   it("removes the agent of a side answer and keeps the agent of a stage", async () => {
     const { service, folders, deletedAgents } = createFakeEnvironment();
