@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.16] - 2026-12-31
+
+### Changed
+
+- **Lista de tarefas igual à do celular:** a tarefa que está sendo feita mostra uma bolinha com um arco girando na cor do agente, as prontas têm um círculo verde com o visto e as que faltam, uma bolinha vazia.
+
 ## [0.113.15] - 2026-12-31
 
 ### Fixed

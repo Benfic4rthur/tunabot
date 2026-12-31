@@ -58,7 +58,6 @@ import {
   PencilLine,
   Play,
   RotateCcw,
-  RotateCw,
   ShieldCheck,
   Square,
   Terminal,
@@ -67,7 +66,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgentColors } from "../lib/agent-colors";
 import { useDictation } from "../lib/dictation";
 import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictation-preference";
@@ -2864,6 +2863,7 @@ function AgentCrewStatus({
       {working && activeActor && liveActivity?.tasks && liveActivity.tasks.length > 0 && (
         <AgentTaskList
           agentLabel={providerLabel(activeActor)}
+          color={activeColors.solid}
           tasks={liveActivity.tasks}
           actionKind={liveActivity.current?.kind ?? null}
         />
@@ -2991,19 +2991,32 @@ function ProgressMeter({
   );
 }
 
-const TASK_STATUS_MARK: Record<JobLiveTask["status"], { mark: ReactNode; className: string; label: string }> = {
-  completed: { mark: "✓", className: "text-emerald-300", label: "concluída" },
-  inProgress: {
-    mark: <RotateCw className="mx-auto h-3 w-3 animate-spin" />,
-    className: "text-zinc-400",
-    label: "em andamento",
-  },
-  pending: {
-    mark: <span className="mx-auto block h-2.5 w-2.5 rounded-full border border-zinc-200" />,
-    className: "",
-    label: "a fazer",
-  },
+const TASK_STATUS_LABEL: Record<JobLiveTask["status"], string> = {
+  completed: "concluída",
+  inProgress: "em andamento",
+  pending: "a fazer",
 };
+
+function TaskMark({ status, color }: { status: JobLiveTask["status"]; color: string }) {
+  if (status === "completed")
+    return (
+      <span
+        aria-hidden="true"
+        className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-emerald-400/90 text-[#111214]"
+      >
+        <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
+      </span>
+    );
+  if (status === "inProgress")
+    return (
+      <span
+        aria-hidden="true"
+        className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/15"
+        style={{ borderTopColor: color }}
+      />
+    );
+  return <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full border-[1.5px] border-white/25" />;
+}
 
 const ACTION_META: Record<JobLiveActionKind, { label: string; tag: string; dot: string }> = {
   reading: { label: "lendo o código", tag: "lendo", dot: "bg-violet-400" },
@@ -3075,10 +3088,12 @@ function showCurrentTask(list: HTMLOListElement | null): void {
 
 function AgentTaskList({
   agentLabel,
+  color,
   tasks,
   actionKind,
 }: {
   agentLabel: string;
+  color: string;
   tasks: readonly JobLiveTask[];
   actionKind: JobLiveActionKind | null;
 }) {
@@ -3124,30 +3139,22 @@ function AgentTaskList({
         <ol
           ref={showCurrentTask}
           aria-label="Lista de tarefas"
-          className="relative mt-1.5 max-h-[30vh] space-y-1 overflow-y-auto border-l border-blue-400/20 pl-2.5 text-[11px]"
+          className="relative mt-1.5 max-h-[30vh] space-y-1.5 overflow-y-auto border-l border-blue-400/20 pl-2.5 text-[11px]"
         >
-          {numbered.map(({ task, number, key }) => {
-            const status = TASK_STATUS_MARK[task.status];
-            return (
-              <li
-                key={key}
-                aria-current={number - 1 === currentIndex ? "step" : undefined}
-                className={`flex gap-1.5 leading-snug ${task.status === "inProgress" ? "text-zinc-100" : "text-zinc-400"}`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`flex h-[1.375em] w-3 shrink-0 items-center justify-center ${status.className}`}
-                >
-                  {status.mark}
-                </span>
-                <span className="sr-only">{status.label}: </span>
-                <span className="tabular-nums text-zinc-500">{number}.</span>
-                <span className={task.status === "completed" ? "line-through decoration-zinc-600" : ""}>
-                  {plainMarkdownPreview(task.text)}
-                </span>
-              </li>
-            );
-          })}
+          {numbered.map(({ task, number, key }) => (
+            <li
+              key={key}
+              aria-current={number - 1 === currentIndex ? "step" : undefined}
+              className={`flex gap-1.5 leading-snug ${task.status === "inProgress" ? "text-zinc-100" : "text-zinc-400"}`}
+            >
+              <TaskMark status={task.status} color={color} />
+              <span className="sr-only">{TASK_STATUS_LABEL[task.status]}: </span>
+              <span className="tabular-nums text-zinc-500">{number}.</span>
+              <span className={task.status === "completed" ? "line-through decoration-zinc-600" : ""}>
+                {plainMarkdownPreview(task.text)}
+              </span>
+            </li>
+          ))}
         </ol>
       )}
     </div>

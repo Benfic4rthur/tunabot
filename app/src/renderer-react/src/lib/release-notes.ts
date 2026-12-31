@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.16",
+    date: "31/12/2026",
+    items: [
+      "A lista de tarefas no computador agora usa as mesmas bolinhas do celular, com um arco girando na cor do agente na tarefa atual.",
+    ],
+  },
+  {
     version: "0.113.15",
     date: "31/12/2026",
     items: [
