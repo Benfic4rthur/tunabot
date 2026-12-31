@@ -31,6 +31,14 @@ export function continueTaskList(resumed: ResumedTaskList, live: readonly JobLiv
   ];
 }
 
+export function keepOneTaskActive(tasks: JobLiveTask[]): JobLiveTask[] {
+  const active = tasks.findIndex((task) => task.status === "inProgress");
+  if (active < 0) return tasks;
+  return tasks.map((task, index) =>
+    task.status === "inProgress" && index !== active ? { ...task, status: "pending" } : task,
+  );
+}
+
 export function taskKey(task: JobLiveTask): string {
   return task.text
     .toLocaleLowerCase("pt-BR")

@@ -204,7 +204,7 @@ import {
   stripJsonBlock,
   ticketReference,
 } from "./job-study-flows";
-import { continueTaskList, type ResumedTaskList, taskKey } from "./job-task-list";
+import { continueTaskList, keepOneTaskActive, type ResumedTaskList, taskKey } from "./job-task-list";
 import { JobUsageStore } from "./job-usage-store";
 import { type JobFlowRecord, JobWorkStore } from "./job-work-store";
 
@@ -641,7 +641,8 @@ export class JobService {
         const progressHint = activity.progressHint?.trim() || null;
         const agentTasks = activity.tasks && activity.tasks.length > 0 ? activity.tasks : null;
         const resumed = this.#resumedTasks.get(jobId);
-        const tasks = resumed?.stage === run.stage ? continueTaskList(resumed, agentTasks) : agentTasks;
+        const listed = resumed?.stage === run.stage ? continueTaskList(resumed, agentTasks) : agentTasks;
+        const tasks = listed && keepOneTaskActive([...listed]);
         const current = activity.current ?? null;
         const changed = this.#changedFiles.get(jobId);
         const changedCount = changed?.runId === run.id ? changed.count : null;

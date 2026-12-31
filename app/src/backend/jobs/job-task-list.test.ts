@@ -1,6 +1,6 @@
 import type { JobLiveTask } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
-import { continueTaskList, type ResumedTaskList } from "./job-task-list";
+import { continueTaskList, keepOneTaskActive, type ResumedTaskList } from "./job-task-list";
 
 const done = (text: string): JobLiveTask => ({ text, status: "completed" });
 const now = (text: string): JobLiveTask => ({ text, status: "inProgress" });
@@ -8,6 +8,20 @@ const next = (text: string): JobLiveTask => ({ text, status: "pending" });
 const resumed = (): ResumedTaskList => ({
   tasks: [done("Criar a química"), done("Criar a geologia"), now("Mostrar em 3D"), next("Testar")],
   regrouped: null,
+});
+
+describe("keepOneTaskActive", () => {
+  it("shows only the first active task as active and leaves the others to do", () => {
+    const list = [done("Medir"), now("Registrar"), now("Conferir"), next("Publicar"), now("Otimizar")];
+    expect(keepOneTaskActive(list)).toEqual([
+      done("Medir"),
+      now("Registrar"),
+      next("Conferir"),
+      next("Publicar"),
+      next("Otimizar"),
+    ]);
+    expect(keepOneTaskActive([done("Medir"), next("Publicar")])).toEqual([done("Medir"), next("Publicar")]);
+  });
 });
 
 describe("continueTaskList", () => {

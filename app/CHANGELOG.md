@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.15] - 2026-12-31
+
+### Fixed
+
+- **Mostrar janela:** o painel podia confundir janelas do próprio Windows com o teste do agente. O botão não mostrava nada e ainda tirava essas janelas do lugar. Agora ele só considera programas abertos pelos agentes, e a faixa só aparece quando existe uma janela de teste para mostrar.
+- **Várias tarefas em andamento:** quando o agente marcava mais de uma tarefa ao mesmo tempo, todas apareciam como em andamento. Agora só uma aparece.
+
+### Changed
+
+- **Marcas da lista de tarefas:** a tarefa que está sendo feita mostra uma seta girando, e as que faltam mostram uma bolinha branca vazia.
+
 ## [0.113.14] - 2026-12-31
 
 ### Fixed

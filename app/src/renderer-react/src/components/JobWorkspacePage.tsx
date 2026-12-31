@@ -58,6 +58,7 @@ import {
   PencilLine,
   Play,
   RotateCcw,
+  RotateCw,
   ShieldCheck,
   Square,
   Terminal,
@@ -66,7 +67,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgentColors } from "../lib/agent-colors";
 import { useDictation } from "../lib/dictation";
 import { DICTATION_SILENCE_SECONDS, useDictationSendMode } from "../lib/dictation-preference";
@@ -2990,10 +2991,18 @@ function ProgressMeter({
   );
 }
 
-const TASK_STATUS_MARK: Record<JobLiveTask["status"], { mark: string; className: string; label: string }> = {
+const TASK_STATUS_MARK: Record<JobLiveTask["status"], { mark: ReactNode; className: string; label: string }> = {
   completed: { mark: "✓", className: "text-emerald-300", label: "concluída" },
-  inProgress: { mark: "●", className: "text-sky-300", label: "em andamento" },
-  pending: { mark: "○", className: "text-zinc-500", label: "a fazer" },
+  inProgress: {
+    mark: <RotateCw className="mx-auto h-3 w-3 animate-spin" />,
+    className: "text-zinc-400",
+    label: "em andamento",
+  },
+  pending: {
+    mark: <span className="mx-auto block h-2.5 w-2.5 rounded-full border border-zinc-200" />,
+    className: "",
+    label: "a fazer",
+  },
 };
 
 const ACTION_META: Record<JobLiveActionKind, { label: string; tag: string; dot: string }> = {
@@ -3125,7 +3134,10 @@ function AgentTaskList({
                 aria-current={number - 1 === currentIndex ? "step" : undefined}
                 className={`flex gap-1.5 leading-snug ${task.status === "inProgress" ? "text-zinc-100" : "text-zinc-400"}`}
               >
-                <span aria-hidden="true" className={`w-3 shrink-0 text-center ${status.className}`}>
+                <span
+                  aria-hidden="true"
+                  className={`flex h-[1.375em] w-3 shrink-0 items-center justify-center ${status.className}`}
+                >
                   {status.mark}
                 </span>
                 <span className="sr-only">{status.label}: </span>

@@ -31,6 +31,7 @@ namespace TunaBot
         [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr window, StringBuilder text, int length);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint process);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool Process32FirstW(IntPtr snapshot, ref ProcessEntry entry);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool Process32NextW(IntPtr snapshot, ref ProcessEntry entry);
@@ -72,13 +73,17 @@ namespace TunaBot
         [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 
+    internal struct Lifetime { public long Created; public long LastSeen; }
+
     internal static class Program
     {
+        private const long PollGap = 5 * TimeSpan.TicksPerSecond;
+        private const int WindowCloaked = 14;
         private static readonly object Gate = new object();
         private static readonly Dictionary<uint, List<IVolume>> Silenced = new Dictionary<uint, List<IVolume>>();
         private static readonly Dictionary<IntPtr, Native.Rect> Moved = new Dictionary<IntPtr, Native.Rect>();
         private static readonly Dictionary<string, bool> Isolated = new Dictionary<string, bool>();
-        private static readonly HashSet<uint> Known = new HashSet<uint>();
+        private static readonly Dictionary<uint, Lifetime> Known = new Dictionary<uint, Lifetime>();
         private static uint root;
         private static string ownImage;
         private static bool shown;
@@ -93,13 +98,14 @@ namespace TunaBot
             return Native.QueryFullProcessImageNameW(process, 0, name, ref length) ? name.ToString() : "";
         }
 
-        private static bool RunsIsolated(uint id)
+        private static bool RunsIsolated(uint id, out long created)
         {
+            created = 0;
             IntPtr process = Native.OpenProcess(0x1000, false, id);
             if (process == IntPtr.Zero) return false;
             try
             {
-                long created, unused;
+                long unused;
                 Native.GetProcessTimes(process, out created, out unused, out unused, out unused);
                 string key = id + ":" + created;
                 bool known;
@@ -123,6 +129,15 @@ namespace TunaBot
             finally { Native.CloseHandle(process); }
         }
 
+        private static bool StartedBy(long child, long parent) { return child == 0 || parent == 0 || child >= parent; }
+
+        private static bool StartedByGone(uint parent, long child)
+        {
+            Lifetime life;
+            return child != 0 && Known.TryGetValue(parent, out life) && life.Created != 0
+                && child >= life.Created && child <= life.LastSeen + PollGap;
+        }
+
         private static HashSet<uint> AgentPrograms()
         {
             Dictionary<uint, uint> parents = new Dictionary<uint, uint>();
@@ -138,7 +153,13 @@ namespace TunaBot
             Native.CloseHandle(snapshot);
             if (!parents.ContainsKey(root)) closing = true;
             HashSet<uint> isolated = new HashSet<uint>();
-            foreach (uint id in parents.Keys) if (id != root && RunsIsolated(id)) isolated.Add(id);
+            Dictionary<uint, long> created = new Dictionary<uint, long>();
+            foreach (uint id in parents.Keys)
+            {
+                long start;
+                if (RunsIsolated(id, out start) && id != root) isolated.Add(id);
+                created[id] = start;
+            }
             HashSet<uint> found = new HashSet<uint>();
             foreach (uint id in parents.Keys)
             {
@@ -146,14 +167,19 @@ namespace TunaBot
                 uint current = id;
                 bool inside = false;
                 bool direct = true;
-                // A shell often starts a test and exits, so the chain may stop before reaching TunaBot.
                 for (int depth = 0; depth < 40; depth++)
                 {
-                    if (isolated.Contains(current) || (!parents.ContainsKey(current) && Known.Contains(current))) { inside = true; direct = false; break; }
-                    if (!parents.ContainsKey(current)) break;
+                    if (isolated.Contains(current)) { inside = true; direct = false; break; }
                     uint parent = parents[current];
-                    if (parent == root) { inside = true; break; }
                     if (parent == current) break;
+                    if (!parents.ContainsKey(parent))
+                    {
+                        inside = StartedByGone(parent, created[current]);
+                        direct = false;
+                        break;
+                    }
+                    if (!StartedBy(created[current], created[parent])) break;
+                    if (parent == root) { inside = true; break; }
                     direct = false;
                     current = parent;
                 }
@@ -162,8 +188,15 @@ namespace TunaBot
             }
             if (Known.Count > 20000) Known.Clear();
             foreach (uint id in parents.Keys) if (!found.Contains(id)) Known.Remove(id);
-            Known.UnionWith(found);
+            long now = DateTime.UtcNow.ToFileTimeUtc();
+            foreach (uint id in found) Known[id] = new Lifetime { Created = created[id], LastSeen = now };
             return found;
+        }
+
+        private static bool Cloaked(IntPtr window)
+        {
+            int value;
+            return Native.DwmGetWindowAttribute(window, WindowCloaked, out value, 4) == 0 && value != 0;
         }
 
         private static List<IntPtr> Windows(HashSet<uint> programs)
@@ -174,7 +207,7 @@ namespace TunaBot
                 uint process;
                 Native.GetWindowThreadProcessId(window, out process);
                 Native.Rect rect;
-                if (programs.Contains(process) && Native.IsWindowVisible(window) && !Native.IsIconic(window)
+                if (programs.Contains(process) && Native.IsWindowVisible(window) && !Native.IsIconic(window) && !Cloaked(window)
                     && Native.GetWindowRect(window, out rect) && rect.Right - rect.Left >= 200 && rect.Bottom - rect.Top >= 120)
                     found.Add(window);
                 return true;

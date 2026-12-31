@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.15",
+    date: "31/12/2026",
+    items: [
+      "O botão Mostrar janela não confunde mais janelas do Windows com o teste do agente.",
+      "Na lista de tarefas, só a que está sendo feita aparece em andamento, com uma seta girando. As que faltam têm uma bolinha branca.",
+    ],
+  },
+  {
     version: "0.113.14",
     date: "31/12/2026",
     items: [
