@@ -54,6 +54,11 @@
 
 <br />
 
+**Final Approval — Choose What to Fix Before Approving / Aprovação Final: Escolha o Que Corrigir Antes de Aprovar**  
+<img src="app/assets/tunabot-approval-preview.png" alt="TunaBot final approval with the result summary and the list of pending points, two of them checked to be sent back for fixing" width="100%" />
+
+<br />
+
 **Onboarding — Study an Existing Project (Local Folder or GitHub), Own or Collaborative**  
 <img src="app/assets/tunabot-onboarding-preview.png" alt="TunaBot Onboarding form with a GitHub repository, collaborative project choice, AI policy confirmation and the locked branch-per-task with pull request policy" width="100%" />
 
