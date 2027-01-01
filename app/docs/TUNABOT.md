@@ -1,8 +1,12 @@
-# TunaBot — Versão pessoal do OpenBot com interface em React
+# TunaBot — Guia técnico
 
-Cópia separada baseada em `https://github.com/openbot-hub/openbot`, mantendo o motor Electron/Node/SQLite/Provedores do OpenBot e substituindo a experiência principal por uma interface em **React 19** organizada por **Projetos** e **Trabalhos**.
+O TunaBot é uma versão pessoal do [OpenBot](https://github.com/openbot-hub/openbot). Ele mantém o motor Electron, Node, SQLite e os provedores de agentes, e troca a experiência principal por uma interface em **React 19** organizada por **Projetos** e **Trabalhos**.
 
-## 1. Arquitetura do OpenBot: o que foi reaproveitado e o que foi alterado
+Este guia descreve a versão **0.113.17**. Para usar o programa, comece pelo [README](../../README.md). Para Onboarding, política Git, auditoria e pull requests, veja o [guia próprio](TUNABOT-ONBOARDING-AUDITORIA-PR.md).
+
+O código do aplicativo fica na pasta `app` do repositório. Os caminhos deste guia partem dela.
+
+## 1. Arquitetura
 
 ### Como o OpenBot original funciona
 - **Armazenamento de execuções e conversas**: utiliza `node:sqlite` (`DatabaseSync`) em modo WAL em `<userData>/openbot.db` (`src/backend/database/database-core.ts`), com tabelas de agentes, threads, mensagens, entregas em fila (`projection_deliveries`), workflows (`workflow_runs`, `workflow_steps`) e recuperação no boot (`BootRecovery` e `Workflows.sweepOnce`).
@@ -18,69 +22,156 @@ Cópia separada baseada em `https://github.com/openbot-hub/openbot`, mantendo o 
 - Transações SQLite WAL (`src/backend/database/sqlite-transaction.ts`) com `node:sqlite`.
 - Motor de provedores do OpenBot (`AgentService` para `codex` / GPT, `claude` e `antigravity` via ACP) através da ponte `src/main/jobs-openbot-bridge.ts`.
 
-### O que foi criado/alterado para o TunaBot
-- **Contratos IPC de Projetos e Trabalhos**: `packages/contracts/src/ipc-jobs.ts`, registrados em `IPC_ENDPOINTS.jobs` e expostos em `window.openbot.jobs`.
-- **Motor de Projetos e Trabalhos (`src/backend/jobs/`)**:
-  - `job-database.ts`: persistência dedicada em `<userData>/tunabot-jobs.db` (isolada do `openbot.db` oficial), com tabelas `projects`, `jobs`, `job_stage_runs`, `job_timeline_events`, `job_changed_files`, `job_test_results`, `job_review_reports` e `job_approvals`.
-  - `job-service.ts`: máquina de estados com isolamento estrito por pasta/projeto, pausa obrigatória antes do início (exige tarefa + pasta + confirmação), pipeline de 5 etapas (`gpt_plan` → `claude_implement` → `antigravity_review` → `gpt_evaluate` com loop de correções → `user_approval`), recuperação no boot (`recoverOnBoot`) e retomada exata da etapa interrompida (`resumeJob`).
-  - `job-executor.ts`: executores plugáveis — **OpenBot real** (`OpenBotLiveStageExecutor` usando agentes isolados por trabalho no `AgentService`) e **Sandbox local** (`LocalSandboxStageExecutor`, seguro para testes em pastas de exemplo).
-- **Interface React 19 (`src/renderer-react/`)**:
-  - Construída com `electron.vite.react.config.ts` (`@vitejs/plugin-react` + Tailwind v4), sem conflito com os arquivos SolidJS originais.
-  - Tela inicial centrada em **Projetos** e **Trabalhos** (sem lista de bots).
-  - Página dedicada de cada trabalho com barra de 5 etapas, painel de confirmação inicial com seletor nativo de pasta, banner de retomada após reinício, painel de aprovação final e conversa/linha do tempo únicas.
-- **Perfil isolado**: ao rodar com `TUNABOT_UI=1`, os dados ficam em um diretório próprio (`TunaBot Dev ...`), sem alterar sua instalação oficial do OpenBot.
+### O que foi criado para o TunaBot
 
-## 2. Como instalar e executar
+| Área | Onde está |
+| --- | --- |
+| Contratos | `packages/contracts/src/ipc-jobs.ts` e `ipc-job-work.ts`, expostos em `window.openbot.jobs` |
+| Trabalhos | `src/backend/jobs/job-service.ts` (máquina de estados) e `job-executor.ts` (pedidos aos agentes) |
+| Banco | `job-database.ts` e `job-work-store.ts`, no arquivo `tunabot-jobs.db`, separado do `openbot.db` |
+| Etapas do projeto | `job-roadmap.ts` |
+| Git e GitHub | `job-git.ts` e `job-github.ts` |
+| Publicação de aplicativos | `job-app-release.ts` |
+| Onboarding, auditoria e memória | `job-study-flows.ts` |
+| Franquia | `job-quota-wait.ts` e `src/main/job-quota-watch.ts` |
+| Ligação com os agentes | `src/main/jobs-openbot-bridge.ts` |
+| Isolador do Windows | `src/backend/windows-process-confinement.ts` e `build-tunabot/TunaBotConfine.cs` |
+| Janelas de teste | `src/main/test-windows.ts` e `build-tunabot/TunaBotWindows.cs` |
+| Atualização do TunaBot | `src/main/tunabot-updater.ts` e `build-tunabot/TunaBotUpdate.cs` |
+| Identidade e pastas | `src/main/tunabot-identity.ts` |
+| Interface | `src/renderer-react/`, com Tailwind v4 e `electron.vite.react.config.ts` |
+| Painel do celular | `phone/` e `src/main/remote-control/` |
+| Atualização de aplicativos privados | `update-feed/` (Cloudflare Worker) |
+
+## 2. Como um trabalho funciona
+
+### Tipos de trabalho
+
+- **Tarefa** (`task`): um pedido em uma pasta.
+- **Manutenção** (`maintenance`): um projeto que já existe, com várias tarefas na mesma conversa.
+- **Onboarding** (`onboarding`): estudo de um projeto existente, só de leitura.
+
+### As 5 etapas
+
+Os nomes internos vêm da primeira versão. O agente de cada papel pode ser trocado.
+
+| Etapa | Nome interno | Papel | Agente padrão |
+| --- | --- | --- | --- |
+| Coordenação e planejamento | `gpt_plan` | `plan` | GPT (Codex) |
+| Implementação | `claude_implement` | `implement` | Claude |
+| Revisão e testes | `antigravity_review` | `review` | Antigravity |
+| Avaliação da revisão | `gpt_evaluate` | `evaluate` | GPT (Codex) |
+| Aprovação final | `user_approval` | — | Você |
+
+- Nada começa antes de você confirmar a tarefa e a pasta, e nada é programado antes de você aprovar o plano.
+- São no máximo **3 rodadas** automáticas. Se ainda houver problema, a decisão fica com você na aprovação final.
+- Quem implementa confere por script só o que mudou. Quem revisa roda a bateria completa uma vez e abre o programa. Quem avalia lê o parecer, sem testar de novo.
+- Detalhe leve vira **nota** do projeto (`job_review_notes`) e não reabre a revisão.
+- Se o TunaBot fechar no meio, `recoverOnBoot` marca a interrupção e **Retomar trabalho** continua da mesma etapa.
+
+Há dois modos. **Agentes reais** usa `OpenBotLiveStageExecutor`. **Simulação** usa `LocalSandboxStageExecutor`, sem gastar franquia.
+
+### Etapas do projeto
+
+Quando um pedido é grande demais para uma entrega, o plano termina com o bloco `ETAPAS DO PROJETO`. O TunaBot lê esse bloco e guarda a lista em `project_roadmaps`.
+
+- A próxima etapa **só começa pelo botão Continuar para a etapa N**. Um texto enviado pela conversa é tratado como melhoria e não inicia etapa.
+- Uma melhoria entre etapas não conta como etapa e aumenta o último número da versão (0.5.0 vira 0.5.1).
+- Uma etapa pronta aumenta o número do meio (0.5.2 vira 0.6.0).
+- Para acrescentar algo a uma etapa, clique em **Continuar**, espere o plano e peça o ajuste antes de aprovar.
+- A etapa seguinte espera até a entrega anterior chegar ao GitHub.
+
+### Mensagens durante o trabalho
+
+- **Pergunta:** outro agente do trabalho responde, sem parar quem está trabalhando (`job-side-answer.ts`).
+- **Solicitar alteração:** a mensagem vai para o agente que está trabalhando e também entra nas próximas etapas.
+
+### Franquia, reserva e esforço
+
+| Janela | Aviso ao agente | Hora de parar |
+| --- | --- | --- |
+| 5 horas | 6% restantes | 3% restantes |
+| Semanal | 3% restantes | 1% restante |
+
+- A leitura acontece a cada minuto. Ao chegar no limite, o agente fecha o que está aberto e registra onde parou. Se ele não parar, o TunaBot pausa.
+- Com **agente reserva**, o trabalho passa para ele, com a lista de tarefas e o que já foi feito. Sem reserva, o trabalho espera e continua quando a franquia renova, com o TunaBot aberto.
+- A avaliação pode subir o esforço de quem implementa em um nível, só para aquela rodada. O esforço escolhido por você não muda (`job-effort.ts`).
+
+### Permissões e isolador
+
+- Um pedido de permissão do agente, como apagar uma pasta, aparece no computador e no celular. O trabalho espera a resposta.
+- No Windows, as etapas protegidas rodam dentro do `TunaBotConfine.exe`. Ele limita a gravação à pasta da tarefa e fecha pastas pessoais, credenciais e outros projetos enquanto o agente trabalha.
+- Uma tarefa que trabalha direto na pasta do projeto, sem política Git, **não é isolada**. Os detalhes estão no [guia de Onboarding](TUNABOT-ONBOARDING-AUDITORIA-PR.md#isolador-do-windows).
+- Discos exFAT, FAT e de rede não têm essa proteção. O TunaBot avisa e proíbe os agentes de mexer neles.
+
+### Publicação de aplicativos
+
+Vale para projetos com `electron-builder` e `electron-updater`. Depois da aprovação, o TunaBot:
+
+1. Confere se a versão é maior que a já publicada.
+2. Compara o SHA-512 do instalador com o `latest.yml`. Se não bater, não publica.
+3. Recusa um instalador mais antigo que o código.
+4. Envia os arquivos, confere se chegaram inteiros e só então publica.
+
+Se só a versão falhar, **Publicar a versão** tenta de novo. Em repositório privado, os aplicativos instalados precisam de um endereço de atualização próprio. O TunaBot avisa e mostra o passo a passo, que usa o Worker de `update-feed`.
+
+## 3. Pastas e dados
+
+| O que | Onde |
+| --- | --- |
+| Programa | `%LOCALAPPDATA%\Programs\TunaBot` |
+| Dados | `%APPDATA%\TunaBot` |
+| Banco dos trabalhos | `tunabot-jobs.db`, dentro da pasta de dados |
+| Pasta de trabalho | `%USERPROFILE%\TunaBot` |
+
+Quem veio do **ReactBot**, o nome antigo, continua com `%APPDATA%\ReactBot` e `%USERPROFILE%\ReactBot` enquanto não existir uma pasta `TunaBot` no mesmo lugar. O programa também continua na pasta em que já estava instalado, que pode ser `C:\Program Files\ReactBot`.
+
+O TunaBot não usa nem altera os dados do OpenBot original.
+
+## 4. Instalar e executar pelo código
 
 ### Requisitos
-- **Bun** 1.4+ e **Node.js** 24+ (com `node:sqlite`).
-- Neste repositório local (`c:\projetos\TunaBot`), já existe um ambiente portátil em `.tools/` (ignorado pelo git) e o script `scripts/run-tunabot.ps1` o carrega automaticamente.
 
-### Instalação em uma nova máquina
+- Windows x64, **Bun** 1.4+ e **Node.js** 24+.
+- **GitHub CLI** (`gh`) conectada, para publicar e acompanhar pull requests.
+
+Se existirem as pastas `.tools\bun` e `.tools\node` dentro de `app`, o `scripts\run-tunabot.ps1` usa esses programas. Elas não vão para o Git.
+
+### Instalação
+
 ```powershell
 git clone https://github.com/Benfic4rthur/tunabot.git TunaBot
-cd TunaBot
+cd TunaBot\app
 bun install --frozen-lockfile
 ```
 
-### Gerar instalador Windows (NSIS com atalho na Área de Trabalho e Menu Iniciar)
-```powershell
-.\scripts\run-tunabot.ps1 -Action package
-```
-Ou:
-```powershell
-bun run react:package:win
-```
-O instalador é gerado em `dist-tunabot/TunaBot-Setup-<versão>-x64.exe` e instala o aplicativo em `%LOCALAPPDATA%\Programs\TunaBot\TunaBot.exe`, com dados próprios em `%APPDATA%\TunaBot` e workspace em `%USERPROFILE%\TunaBot`, sem interferir no OpenBot original.
+### Comandos
 
-### Executar em modo desenvolvimento (Electron + React HMR)
-Usando o script pronto no Windows (não exige Bun/Node no PATH global):
-```powershell
-.\scripts\run-tunabot.ps1 -Action dev
-```
-Ou, se Bun e Node 24 estiverem no PATH global:
-```powershell
-bun run react:dev
-```
+| Ação | Comando | Pelo script |
+| --- | --- | --- |
+| Desenvolver | `bun run react:dev` | `.\scripts\run-tunabot.ps1 -Action dev` |
+| Compilar | `bun run react:build` | `.\scripts\run-tunabot.ps1 -Action build` |
+| Abrir o compilado | `bun run react:start` | `.\scripts\run-tunabot.ps1 -Action start` |
+| Testar | `bun run react:test` | `.\scripts\run-tunabot.ps1 -Action test` |
+| Gerar o instalador | `bun run react:package:win` | `.\scripts\run-tunabot.ps1 -Action package` |
 
-### Gerar build de produção local e abrir o aplicativo
-```powershell
-.\scripts\run-tunabot.ps1 -Action build
-.\scripts\run-tunabot.ps1 -Action start
-```
-(Ou `bun run react:build` seguido de `bun run react:start`.)
+O pacote sai em `dist-tunabot`, com a configuração de `electron-builder.tunabot.yml`.
 
-## 3. Como usar
-1. Na tela inicial, clique em **Novo trabalho**.
-2. O coordenador **GPT** abre a conversa perguntando o que precisa ser feito e em qual pasta local trabalhar.
-3. Descreva a tarefa no campo 1, digitando ou ditando, anexe arquivos se precisar e clique em **Escolher pasta do sistema** para selecionar a pasta local via diálogo nativo do Windows.
-4. O fluxo permanece pausado até você clicar em **Confirmar tarefa e pasta para iniciar**.
-5. Acompanhe todas as etapas na linha do tempo única (mensagens, decisões, ações dos agentes, arquivos alterados, testes e revisão de regressões do Antigravity).
-6. Se fechar o aplicativo no meio do trabalho, ao reabrir clique em **Retomar de onde parou** para continuar exatamente da etapa interrompida.
-7. Ao final, revise o resumo e clique em **Aprovar resultado** (ou **Solicitar ajustes** para abrir uma nova rodada de correção).
-8. Para usar agentes reais conectados no OpenBot (`codex`, `claude`, `antigravity`), selecione **OpenBot real** no topo do trabalho. Para testar sem risco ou consumo de tokens, mantenha **Sandbox local**.
+### Atualização do TunaBot
 
-### Remote Control (painel do celular)
+O TunaBot procura uma versão nova no GitHub 10 segundos depois de abrir e a cada 30 minutos. Uma instalação em `Arquivos de Programas` usa o instalador e pode pedir autorização do Windows. As outras preferem o ZIP.
+
+## 5. Como usar
+
+1. Na tela inicial, clique em **Novo trabalho** e escolha o tipo.
+2. Descreva a tarefa, digitando ou ditando, e anexe arquivos se precisar.
+3. Escolha a pasta do projeto, confira os agentes e confirme para iniciar.
+4. Leia o plano. Peça ajustes na conversa ou aprove para começar a implementação.
+5. Acompanhe as tarefas, o progresso e a franquia. **Pausar com segurança** para no fim da tarefa atual.
+6. Na aprovação final, aprove, marque o que deve voltar em **Corrigir** ou use **Pedir mudança**.
+7. Se o projeto tiver etapas, use **Continuar para a etapa N** para seguir.
+
+## 6. Remote Control (painel do celular)
 
 - `phone/panel` é a página do celular (React) e `phone/relay` é o repassador, um Cloudflare Worker com um Durable Object por computador. O TunaBot (`src/main/remote-control`) abre uma conexão de saída com ele; nada fica exposto na rede de casa.
 - O repassador só vê dados criptografados. A chave de cada celular nasce na leitura do QR Code (ECDH P-256 com o segredo do código) e cada conexão usa chaves novas (AES-256-GCM com contador). As regras ficam em `packages/contracts/src/phone-link.ts` e `phone-link-crypto.ts`.
@@ -92,13 +183,21 @@ bun run react:dev
 - Antes de desligar, o TunaBot para os trabalhos (`stopAllNow`) e deixa no repassador o aviso "Computador desligado" já criptografado. O repassador só envia quando a conexão do computador cai e apaga se ele voltar. Em desenvolvimento o computador nunca é desligado.
 - Testar no computador: `node node_modules/vite/bin/vite.js build -c phone/vite.config.ts`, depois `wrangler dev` dentro de `phone`, e abrir o TunaBot de desenvolvimento com `TUNABOT_PANEL_URL=http://127.0.0.1:8787`.
 - Publicar: o mesmo build e `wrangler deploy` dentro de `phone`.
+## 7. Testes automatizados
 
-## 4. Executar os testes automatizados (em pastas de exemplo temporárias)
-```powershell
-.\scripts\run-tunabot.ps1 -Action test
-```
-Ou:
 ```powershell
 bun run react:test
 ```
-Os testes criam pastas de exemplo temporárias (`sample-glint` e `sample-natcont`) no diretório temporário do sistema e as removem automaticamente ao final — nenhuma pasta real do usuário é acessada.
+
+A configuração é `vitest.react.config.ts`, com dois grupos:
+
+- `jobs-backend`: trabalhos, isolador, ponte com os agentes, bandeja, janelas de teste e Remote Control.
+- `react-ui`: telas em React.
+
+Para rodar só um arquivo:
+
+```powershell
+bun run react:test src/backend/jobs/claude-task-store.test.ts
+```
+
+Os testes dos trabalhos usam pastas de exemplo temporárias, sem acessar projetos reais. Antes de mudar o código, leia o [AGENTS.md](../AGENTS.md).
