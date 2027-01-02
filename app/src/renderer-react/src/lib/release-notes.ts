@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.25",
+    date: "01/01/2027",
+    items: [
+      "Se você pedir pausa e depois cancelar, a cobrança automática da lista de tarefas volta a conferir 30 segundos depois, sem perder tentativas.",
+    ],
+  },
+  {
     version: "0.113.24",
     date: "01/01/2027",
     items: [

@@ -1825,4 +1825,135 @@ describe("automatic task list nudge", () => {
       vi.useRealTimers();
     }
   });
+
+  it("retries every 30s while paused, nudges up to 2 times after cancel, and stops if the turn ends during pause", async () => {
+    const cancelledEnv = createFakeEnvironment({ keepsWorking: true });
+    const cancelledBridge = createOpenBotLiveBridge(cancelledEnv.service, cancelledEnv.folders);
+    const cancelledController = new AbortController();
+    let pauseRequested = false;
+    vi.useFakeTimers();
+    try {
+      const turn = cancelledBridge
+        .runIsolatedProviderTurn({
+          ...baseWork,
+          providerId: "antigravity",
+          model: null,
+          isPauseRequested: () => pauseRequested,
+          signal: cancelledController.signal,
+        })
+        .catch(() => null);
+      await vi.advanceTimersByTimeAsync(30_000);
+      pauseRequested = true;
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(cancelledEnv.notices).toHaveLength(0);
+
+      pauseRequested = false;
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(cancelledEnv.notices).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(cancelledEnv.notices).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(118_000);
+      expect(cancelledEnv.notices).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(cancelledEnv.notices).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(cancelledEnv.notices.filter((text) => text.includes("lista de tarefas"))).toHaveLength(2);
+
+      cancelledController.abort();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await turn;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const endedEnv = createFakeEnvironment({ keepsWorking: true });
+    const endedBridge = createOpenBotLiveBridge(endedEnv.service, endedEnv.folders);
+    let endedPaused = false;
+    vi.useFakeTimers();
+    try {
+      const turn = endedBridge.runIsolatedProviderTurn({
+        ...baseWork,
+        providerId: "codex",
+        model: null,
+        isPauseRequested: () => endedPaused,
+        signal: new AbortController().signal,
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      endedPaused = true;
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(endedEnv.notices).toHaveLength(0);
+
+      endedEnv.say("agent_1", "Etapa concluída durante a pausa.");
+      endedEnv.emitter.emit("event", {
+        type: "turn-completed",
+        agentId: "agent_1",
+        threadId: "thread_1",
+        turnId: "turn_1",
+        status: "completed",
+      });
+      await turn;
+      endedPaused = false;
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(endedEnv.notices).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("defers the nudge by 30s if pause is requested while reading the conversation", async () => {
+    const env = createFakeEnvironment({ keepsWorking: true });
+    const readOriginal = env.service.readConversation;
+    let holdRead = false;
+    const pendingReads: Array<() => void> = [];
+    env.service.readConversation = (agentId) => {
+      if (!holdRead) return readOriginal(agentId);
+      return Effect.promise(
+        () =>
+          new Promise<ConversationSnapshot>((resolve) => {
+            pendingReads.push(() => {
+              void Effect.runPromise(readOriginal(agentId)).then(resolve);
+            });
+          }),
+      );
+    };
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    const controller = new AbortController();
+    let pauseRequested = false;
+    vi.useFakeTimers();
+    try {
+      const turn = bridge
+        .runIsolatedProviderTurn({
+          ...baseWork,
+          providerId: "claude",
+          model: null,
+          isPauseRequested: () => pauseRequested,
+          signal: controller.signal,
+        })
+        .catch(() => null);
+      await vi.advanceTimersByTimeAsync(59_000);
+      holdRead = true;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(pendingReads.length).toBeGreaterThan(0);
+      pauseRequested = true;
+      holdRead = false;
+      for (const release of pendingReads.splice(0)) release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(env.notices).toHaveLength(0);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(env.notices).toHaveLength(0);
+
+      pauseRequested = false;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(env.notices).toHaveLength(1);
+
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await turn;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

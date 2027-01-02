@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.25] - 2027-01-01
+
+### Fixed
+
+- **Cobrança da lista após cancelar a pausa:** se a cobrança automática da lista de tarefas disparava enquanto uma pausa estava pedida, o TunaBot deixava de cobrar no resto do turno mesmo se você cancelasse a pausa. Agora ele não cobra durante a pausa, não gasta tentativa e volta a conferir 30 segundos depois, mantendo o limite de 2 cobranças por turno.
+
 ## [0.113.24] - 2027-01-01
 
 ### Changed

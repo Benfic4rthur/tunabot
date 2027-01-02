@@ -95,6 +95,7 @@ export type LiveBridgeAgentFolders = Pick<AgentFolders, "add" | "addTaskFolder">
 const LIVE_TURN_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
 const TASK_LIST_FIRST_NUDGE_MS = 60_000;
 const TASK_LIST_SECOND_NUDGE_MS = 2 * 60_000;
+const TASK_LIST_PAUSE_RETRY_MS = 30_000;
 const TASK_LIST_MAX_NUDGES = 2;
 const TASK_LIST_NUDGE =
   'Aviso do TunaBot: envie agora a sua lista de tarefas desta etapa, um item por linha, no formato "- [x] pronto", "- [~] em andamento", "- [ ] falta". Depois, avise cada mudança em linha própria, como "Tarefa 2: pronta" ou "Tarefa 3: em andamento". Continue o trabalho sem esperar resposta.';
@@ -1128,7 +1129,7 @@ export function createOpenBotLiveBridge(
         let taskListNudges = 0;
         let taskListTimer: ReturnType<typeof setTimeout> | undefined;
         let checkingTaskList = false;
-        const canNudgeTaskList = () =>
+        const canScheduleTaskListNudge = () =>
           !settled &&
           finishedStatus === null &&
           !input.signal.aborted &&
@@ -1136,7 +1137,6 @@ export function createOpenBotLiveBridge(
           !hasTaskList &&
           taskListNudges < TASK_LIST_MAX_NUDGES &&
           waiting.size === 0 &&
-          !input.isPauseRequested?.() &&
           quotaWatch?.state?.level !== "stop";
         const stopTaskListNudge = () => {
           clearTimeout(taskListTimer);
@@ -1148,17 +1148,25 @@ export function createOpenBotLiveBridge(
           stopTaskListNudge();
         };
         const sendTaskListNudge = () => {
-          if (!canNudgeTaskList()) return;
+          if (!canScheduleTaskListNudge()) return;
+          if (input.isPauseRequested?.()) {
+            armTaskListNudge(TASK_LIST_PAUSE_RETRY_MS);
+            return;
+          }
           taskListNudges += 1;
           void steerIntoTurn(service, activeAgentId, TASK_LIST_NUDGE).catch(() => false);
           if (taskListNudges < TASK_LIST_MAX_NUDGES) armTaskListNudge(TASK_LIST_SECOND_NUDGE_MS);
         };
         const armTaskListNudge = (delayMs: number) => {
           stopTaskListNudge();
-          if (!canNudgeTaskList()) return;
+          if (!canScheduleTaskListNudge()) return;
           taskListTimer = setTimeout(() => {
             taskListTimer = undefined;
-            if (!canNudgeTaskList() || checkingTaskList) return;
+            if (!canScheduleTaskListNudge() || checkingTaskList) return;
+            if (input.isPauseRequested?.()) {
+              armTaskListNudge(TASK_LIST_PAUSE_RETRY_MS);
+              return;
+            }
             checkingTaskList = true;
             void runCauseEffect(service.readConversation(activeAgentId))
               .then((snapshot) => {
