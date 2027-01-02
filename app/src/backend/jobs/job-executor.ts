@@ -100,6 +100,8 @@ export interface JobStageContext {
   planSummary: string;
   correctionNotes: string[];
   handoffNote?: string | null;
+  hasSavedTaskList?: boolean;
+  isPauseRequested?: () => boolean;
   ignoreLowQuota?: boolean;
   workspaceNote?: string | null;
   originalBrief?: string | null;
@@ -643,6 +645,8 @@ export interface OpenBotLiveBridge {
     protectedWorkspace?: boolean;
     existingAgentId?: string;
     disposable?: boolean;
+    hasSavedTaskList?: boolean;
+    isPauseRequested?: () => boolean;
     /** After this many minutes the agent is told to stop testing and answer with what it has. */
     timeLimitMinutes?: number;
     ignoreLowQuota?: boolean;
@@ -777,6 +781,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         protectedWorkspace: ctx.protectedWorkspace ?? false,
         existingAgentId: ctx.sessionMap[mapKey],
         disposable: isAnswer,
+        hasSavedTaskList: ctx.hasSavedTaskList ?? false,
+        isPauseRequested: ctx.isPauseRequested,
         ...(ctx.stageRole === "review" && !isAnswer && !sessionScope
           ? { timeLimitMinutes: REVIEW_LIMIT_MINUTES[ctx.reviewScope ?? "full"] }
           : {}),

@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.24] - 2027-01-01
+
+### Changed
+
+- **Cobrança automática da lista de tarefas:** se uma etapa começa e o agente não envia a lista em cerca de 1 minuto, o TunaBot cobra sozinho sem pausar o trabalho (e cobra mais uma vez cerca de 2 minutos depois se ainda não vier, no máximo 2 vezes por turno). Não cobra quando a lista já existe ou foi salva na retomada, em respostas rápidas, enquanto há permissão pendente ou quando a pausa foi pedida.
+
+### Fixed
+
+- **Número repetido na lista de tarefas:** itens que começavam com o próprio número da posição (como `1. 1. ...` ou `1) ...`) agora aparecem limpos no painel, sem alterar itens que começam com outros números.
+
 ## [0.113.23] - 2027-01-01
 
 ### Changed

@@ -93,6 +93,11 @@ export interface LiveBridgeAgentService
 export type LiveBridgeAgentFolders = Pick<AgentFolders, "add" | "addTaskFolder">;
 
 const LIVE_TURN_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
+const TASK_LIST_FIRST_NUDGE_MS = 60_000;
+const TASK_LIST_SECOND_NUDGE_MS = 2 * 60_000;
+const TASK_LIST_MAX_NUDGES = 2;
+const TASK_LIST_NUDGE =
+  'Aviso do TunaBot: envie agora a sua lista de tarefas desta etapa, um item por linha, no formato "- [x] pronto", "- [~] em andamento", "- [ ] falta". Depois, avise cada mudança em linha própria, como "Tarefa 2: pronta" ou "Tarefa 3: em andamento". Continue o trabalho sem esperar resposta.';
 const BACKGROUND_WAIT_NUDGE_MS = 5 * 60 * 1_000;
 const BACKGROUND_WAIT_NUDGE =
   "Aviso do TunaBot: você está há 5 minutos sem atividade. Se está esperando uma tarefa em segundo plano, confira agora se ela terminou e leia o resultado. Se ela travou, encerre só ela e siga sem repetir. Se ainda está rodando normalmente, continue esperando. Se não falta mais nada, dê a resposta final completa.";
@@ -1008,6 +1013,7 @@ export function createOpenBotLiveBridge(
       let cleanupWait = () => {};
       let markSentAndCheckHeld = () => {};
       let markObservedActivity = () => {};
+      let markObservedTaskList = () => {};
       let observedContextTokens = 0;
       let latestProgressText = "";
       let observedPlanStep: { current: number; total: number } | null = null;
@@ -1118,6 +1124,62 @@ export function createOpenBotLiveBridge(
         let limitTimer = input.timeLimitMinutes ? setTimeout(warnTime, input.timeLimitMinutes * 60_000) : undefined;
         const waiting = new Map<AgentApproval["requestId"], JobPermission>();
         const reportPermissions = () => input.onPermissions?.([...waiting.values()]);
+        let hasTaskList = Boolean(input.hasSavedTaskList);
+        let taskListNudges = 0;
+        let taskListTimer: ReturnType<typeof setTimeout> | undefined;
+        let checkingTaskList = false;
+        const canNudgeTaskList = () =>
+          !settled &&
+          finishedStatus === null &&
+          !input.signal.aborted &&
+          !input.disposable &&
+          !hasTaskList &&
+          taskListNudges < TASK_LIST_MAX_NUDGES &&
+          waiting.size === 0 &&
+          !input.isPauseRequested?.() &&
+          quotaWatch?.state?.level !== "stop";
+        const stopTaskListNudge = () => {
+          clearTimeout(taskListTimer);
+          taskListTimer = undefined;
+        };
+        const markTaskListSeen = () => {
+          if (hasTaskList) return;
+          hasTaskList = true;
+          stopTaskListNudge();
+        };
+        const sendTaskListNudge = () => {
+          if (!canNudgeTaskList()) return;
+          taskListNudges += 1;
+          void steerIntoTurn(service, activeAgentId, TASK_LIST_NUDGE).catch(() => false);
+          if (taskListNudges < TASK_LIST_MAX_NUDGES) armTaskListNudge(TASK_LIST_SECOND_NUDGE_MS);
+        };
+        const armTaskListNudge = (delayMs: number) => {
+          stopTaskListNudge();
+          if (!canNudgeTaskList()) return;
+          taskListTimer = setTimeout(() => {
+            taskListTimer = undefined;
+            if (!canNudgeTaskList() || checkingTaskList) return;
+            checkingTaskList = true;
+            void runCauseEffect(service.readConversation(activeAgentId))
+              .then((snapshot) => {
+                const tasks =
+                  readLiveTasks(snapshot.messages, seenMessageIds) ??
+                  extractLiveActivity(snapshot.messages, seenMessageIds, "").tasks;
+                if (tasks && tasks.length > 0) {
+                  markTaskListSeen();
+                  return;
+                }
+                sendTaskListNudge();
+              })
+              .catch(() => {
+                sendTaskListNudge();
+              })
+              .finally(() => {
+                checkingTaskList = false;
+              });
+          }, delayMs);
+        };
+        armTaskListNudge(TASK_LIST_FIRST_NUDGE_MS);
         const markActivity = () => {
           if (settled) return;
           clearTimeout(timer);
@@ -1127,6 +1189,7 @@ export function createOpenBotLiveBridge(
           nudgeTimer = armNudge();
         };
         markObservedActivity = markActivity;
+        markObservedTaskList = markTaskListSeen;
         stopForQuota = (error) => fail(pauseForQuota(error));
 
         const onAbort = () => {
@@ -1147,6 +1210,7 @@ export function createOpenBotLiveBridge(
               const id = randomUUID();
               permissions.set(id, requestId);
               waiting.set(requestId, describePermission(id, label, approval));
+              stopTaskListNudge();
               markActivity();
               reportPermissions();
             };
@@ -1169,6 +1233,8 @@ export function createOpenBotLiveBridge(
             waiting.delete(event.requestId);
             permissions.delete(answered.id);
             markActivity();
+            if (waiting.size === 0)
+              armTaskListNudge(taskListNudges === 0 ? TASK_LIST_FIRST_NUDGE_MS : TASK_LIST_SECOND_NUDGE_MS);
             reportPermissions();
             return;
           }
@@ -1250,6 +1316,7 @@ export function createOpenBotLiveBridge(
           quotaWatch?.end();
           clearTimeout(timer);
           clearTimeout(nudgeTimer);
+          stopTaskListNudge();
           clearTimeout(limitTimer);
           for (const { id } of waiting.values()) permissions.delete(id);
           if (waiting.size > 0) {
@@ -1351,6 +1418,7 @@ export function createOpenBotLiveBridge(
               markObservedActivity();
             }
             const tasks = readLiveTasks(snapshot.messages, seenMessageIds) ?? extracted.tasks;
+            if (tasks && tasks.length > 0) markObservedTaskList();
             const estimate = estimateActivityProgress(observedPlanStep, extracted.updates, extracted.summary, tasks);
             const taskSignature =
               tasks?.map((task) => `${task.status}:${task.text}`).join("\u0001") ??

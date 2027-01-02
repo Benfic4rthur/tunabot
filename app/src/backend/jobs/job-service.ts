@@ -2397,6 +2397,7 @@ export class JobService {
         reasoningEffort: job.roleModelConfigs.evaluate.reasoningEffort,
         ...this.#requestContext(job),
         correctionNotes: [],
+        isPauseRequested: () => this.#safePause.has(jobId),
         saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
         ...this.#usageCallbacks(jobId),
         recordAction: (actor, title, body, metadata) => {
@@ -2645,6 +2646,9 @@ export class JobService {
         const makeContext = (stageRole: JobWorkflowRole): JobStageContext => {
           const providerId = job.roleAssignments[stageRole];
           const modelConfig = job.roleModelConfigs[stageRole];
+          const handoffNote = this.#handoffNote(jobId, stage, providerId);
+          const resumed = this.#resumedTasks.get(jobId);
+          const hasSavedTaskList = resumed?.stage === stage && resumed.tasks.length > 0;
           return {
             job,
             projectName,
@@ -2668,7 +2672,9 @@ export class JobService {
             reasoningEffort: modelConfig.reasoningEffort,
             ...this.#requestContext(job, stage === "gpt_plan"),
             correctionNotes,
-            handoffNote: this.#handoffNote(jobId, stage, providerId),
+            handoffNote,
+            hasSavedTaskList,
+            isPauseRequested: () => this.#safePause.has(jobId),
             ignoreLowQuota: this.#ignoresLowQuota(jobId, providerId),
             sessionMap: this.db.getSessionMap(jobId),
             saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
@@ -4300,6 +4306,9 @@ export class JobService {
   ): JobStageContext {
     const providerId = job.roleAssignments[role];
     const modelConfig = job.roleModelConfigs[role];
+    const handoffNote = this.#handoffNote(job.id, stage, providerId);
+    const resumed = this.#resumedTasks.get(job.id);
+    const hasSavedTaskList = resumed?.stage === stage && resumed.tasks.length > 0;
     return {
       job,
       projectName: job.projectName ?? basename(workdir),
@@ -4317,7 +4326,9 @@ export class JobService {
       testResults: [],
       latestReview: null,
       correctionNotes: [],
-      handoffNote: this.#handoffNote(job.id, stage, providerId),
+      handoffNote,
+      hasSavedTaskList,
+      isPauseRequested: () => this.#safePause.has(job.id),
       ignoreLowQuota: this.#ignoresLowQuota(job.id, providerId),
       sessionMap: this.db.getSessionMap(job.id),
       saveSessionMap: (next) => this.db.setSessionMap(job.id, next, this.#now()),

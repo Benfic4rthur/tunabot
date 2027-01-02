@@ -1310,7 +1310,13 @@ describe("createOpenBotLiveBridge", () => {
       vi.useFakeTimers();
       try {
         const turn = bridge
-          .runIsolatedProviderTurn({ ...work, providerId, model: null, signal: new AbortController().signal })
+          .runIsolatedProviderTurn({
+            ...work,
+            providerId,
+            model: null,
+            hasSavedTaskList: true,
+            signal: new AbortController().signal,
+          })
           .then(() => null)
           .catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(4 * 60_000);
@@ -1333,7 +1339,7 @@ describe("createOpenBotLiveBridge", () => {
       vi.useFakeTimers();
       try {
         const turn = bridge
-          .runIsolatedProviderTurn({ ...work, timeLimitMinutes: 3, signal: controller.signal })
+          .runIsolatedProviderTurn({ ...work, timeLimitMinutes: 3, hasSavedTaskList: true, signal: controller.signal })
           .catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(2 * 60_000);
         expect(env.notices).toHaveLength(0);
@@ -1593,5 +1599,230 @@ describe("agent thinking", () => {
     for (const latest of [english, portuguese])
       expect(extractLiveActivity(messages, new Set(), latest).updates).toEqual([AGENT_WAITING]);
     expect(extractLiveActivity(messages, new Set(), "Lendo os arquivos").summary).toBe("Lendo os arquivos");
+  });
+});
+
+describe("automatic task list nudge", () => {
+  const baseWork = {
+    jobId: "job_task_nudge",
+    role: "implement" as const,
+    projectName: "SampleApp",
+    projectPath: "C:\\temp\\sample-app",
+    prompt: "Implemente a etapa.",
+  };
+
+  it.each(["antigravity", "claude", "codex"] as const)(
+    "nudges %s at 60s and again 2 minutes later when no task list arrives, then stops at 2",
+    async (providerId) => {
+      const env = createFakeEnvironment({ keepsWorking: true });
+      const bridge = createOpenBotLiveBridge(env.service, env.folders);
+      const controller = new AbortController();
+      vi.useFakeTimers();
+      try {
+        const turn = bridge
+          .runIsolatedProviderTurn({ ...baseWork, providerId, model: null, signal: controller.signal })
+          .catch(() => null);
+        await vi.advanceTimersByTimeAsync(59_000);
+        expect(env.notices).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(env.notices).toHaveLength(1);
+        expect(env.notices[0]).toContain("- [x] pronto");
+        expect(env.notices[0]).toContain("- [~] em andamento");
+        expect(env.notices[0]).toContain("- [ ] falta");
+        expect(env.notices[0]).toContain("Tarefa 2: pronta");
+        expect(env.notices[0]).toContain("Tarefa 3: em andamento");
+        expect(env.notices[0]).toContain("sem esperar resposta");
+        expect(env.interruptedTurns).toHaveLength(0);
+
+        await vi.advanceTimersByTimeAsync(118_000);
+        expect(env.notices).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(env.notices).toHaveLength(2);
+        expect(env.notices[1]).toBe(env.notices[0]);
+
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        expect(env.notices.filter((text) => text.includes("lista de tarefas"))).toHaveLength(2);
+        expect(env.interruptedTurns).toHaveLength(0);
+
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        await turn;
+        expect(env.notices.filter((text) => text.includes("lista de tarefas"))).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("does not nudge when a task list already arrived and stops after the first nudge if it arrives later", async () => {
+    const firstEnv = createFakeEnvironment({ keepsWorking: true });
+    const firstBridge = createOpenBotLiveBridge(firstEnv.service, firstEnv.folders);
+    const firstController = new AbortController();
+    vi.useFakeTimers();
+    try {
+      const turn = firstBridge
+        .runIsolatedProviderTurn({
+          ...baseWork,
+          providerId: "antigravity",
+          model: null,
+          signal: firstController.signal,
+        })
+        .catch(() => null);
+      await vi.advanceTimersByTimeAsync(10_000);
+      firstEnv.say("agent_1", "- [~] Ler código\n- [ ] Rodar testes");
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(firstEnv.notices).toHaveLength(0);
+      firstController.abort();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await turn;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const secondEnv = createFakeEnvironment({ keepsWorking: true });
+    const secondBridge = createOpenBotLiveBridge(secondEnv.service, secondEnv.folders);
+    const secondController = new AbortController();
+    vi.useFakeTimers();
+    try {
+      const turn = secondBridge
+        .runIsolatedProviderTurn({
+          ...baseWork,
+          providerId: "codex",
+          model: null,
+          signal: secondController.signal,
+        })
+        .catch(() => null);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(secondEnv.notices).toHaveLength(1);
+      secondEnv.say("agent_1", "- [x] Ler código\n- [~] Rodar testes");
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(secondEnv.notices).toHaveLength(1);
+      secondController.abort();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await turn;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not nudge when the stage already has a saved task list or when the turn is disposable", async () => {
+    for (const extra of [{ hasSavedTaskList: true }, { disposable: true }] as const) {
+      const env = createFakeEnvironment({ keepsWorking: true });
+      const bridge = createOpenBotLiveBridge(env.service, env.folders);
+      const controller = new AbortController();
+      vi.useFakeTimers();
+      try {
+        const turn = bridge
+          .runIsolatedProviderTurn({
+            ...baseWork,
+            providerId: "antigravity",
+            model: null,
+            ...extra,
+            signal: controller.signal,
+          })
+          .catch(() => null);
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        expect(env.notices).toHaveLength(0);
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(1_000);
+        await turn;
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
+
+  it("does not nudge while waiting on user permission or when pause was requested", async () => {
+    const permissionEnv = createFakeEnvironment({ keepsWorking: true });
+    const permissionBridge = createOpenBotLiveBridge(permissionEnv.service, permissionEnv.folders);
+    const permissionController = new AbortController();
+    vi.useFakeTimers();
+    try {
+      const turn = permissionBridge
+        .runIsolatedProviderTurn({
+          ...baseWork,
+          providerId: "antigravity",
+          model: null,
+          signal: permissionController.signal,
+        })
+        .catch(() => null);
+      await vi.advanceTimersByTimeAsync(10_000);
+      permissionEnv.emitter.emit("event", {
+        type: "approval",
+        approval: {
+          requestId: 42,
+          agentId: "agent_1",
+          threadId: "thread_1",
+          turnId: "turn_1",
+          kind: "command",
+          command: "Remove-Item -LiteralPath pasta -Recurse -Force",
+          cwd: null,
+          reason: null,
+          grantRoot: null,
+          permissions: null,
+        },
+      });
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(permissionEnv.notices).toHaveLength(0);
+      permissionController.abort();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await turn;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const pauseEnv = createFakeEnvironment({ keepsWorking: true });
+    const pauseBridge = createOpenBotLiveBridge(pauseEnv.service, pauseEnv.folders);
+    const pauseController = new AbortController();
+    let pauseRequested = false;
+    vi.useFakeTimers();
+    try {
+      const turn = pauseBridge
+        .runIsolatedProviderTurn({
+          ...baseWork,
+          providerId: "antigravity",
+          model: null,
+          isPauseRequested: () => pauseRequested,
+          signal: pauseController.signal,
+        })
+        .catch(() => null);
+      await vi.advanceTimersByTimeAsync(30_000);
+      pauseRequested = true;
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(pauseEnv.notices).toHaveLength(0);
+      pauseController.abort();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await turn;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the nudge timers when the turn ends before the first nudge", async () => {
+    const env = createFakeEnvironment({ keepsWorking: true });
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    vi.useFakeTimers();
+    try {
+      const turn = bridge.runIsolatedProviderTurn({
+        ...baseWork,
+        providerId: "antigravity",
+        model: null,
+        signal: new AbortController().signal,
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      env.say("agent_1", "Etapa concluída.");
+      env.emitter.emit("event", {
+        type: "turn-completed",
+        agentId: "agent_1",
+        threadId: "thread_1",
+        turnId: "turn_1",
+        status: "completed",
+      });
+      await turn;
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(env.notices).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

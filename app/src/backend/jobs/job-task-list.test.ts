@@ -119,6 +119,29 @@ describe("readChecklist", () => {
     const text = "A tarefa 3: pronta para testar amanhã.";
     expect(readChecklist(text)).toEqual({ note: text, tasks: [], marks: [] });
   });
+
+  it("removes a leading item number only when it matches the item position", () => {
+    const repeated = [
+      "- [x] 1. Incluir a cobrança automática",
+      "- [~] 2) Ajustar a lista no painel",
+      "3. [ ] 3. Rodar os testes",
+      "- [ ] 1. Voltar para o passo anterior",
+      "- [ ] 2027. Atualizar o calendário",
+    ].join("\n");
+    expect(readChecklist(repeated).tasks).toEqual([
+      done("Incluir a cobrança automática"),
+      now("Ajustar a lista no painel"),
+      next("Rodar os testes"),
+      next("1. Voltar para o passo anterior"),
+      next("2027. Atualizar o calendário"),
+    ]);
+
+    const otherLeading = ["- [x] 2. Conferir a segunda etapa", "- [ ] 1.5s de atraso máximo"].join("\n");
+    expect(readChecklist(otherLeading).tasks).toEqual([
+      done("2. Conferir a segunda etapa"),
+      next("1.5s de atraso máximo"),
+    ]);
+  });
 });
 
 describe("stage diary", () => {

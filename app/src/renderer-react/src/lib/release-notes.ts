@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.24",
+    date: "01/01/2027",
+    items: [
+      "Se uma etapa começa sem lista de tarefas em 1 minuto, o TunaBot cobra o agente sozinho sem pausar o trabalho (no máximo 2 cobranças por turno).",
+      "A lista de tarefas não mostra mais o número da posição repetido no começo do texto de cada item.",
+    ],
+  },
+  {
     version: "0.113.23",
     date: "01/01/2027",
     items: [

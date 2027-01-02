@@ -9,7 +9,13 @@ const WRITTEN_STATUS =
   /(?:\*\*|__)?\[\s*(?:(pront[oa]|feit[oa]|conclu[ií]d[oa]|ok|✓|✔|✅)|(em andamento|fazendo(?: agora)?|agora)|(falta|pendente|a fazer|aguardando|não iniciad[oa]))\s*\](?:\*\*|__)?/giu;
 const CHECKLIST_BREAK = /(?<![-*+•]|\d[.)])\s+(?:(?:[-*+•]|\d{1,2}[.)])\s+)?(?=\[(?:\s|x|X|~|-)\]\s)/gu;
 const CHECKLIST_LINE = /^\s*(?:(?:[-*+•]|\d{1,2}[.)])\s+)?\[(\s|x|X|~|-)\]\s+(.+)$/u;
+const LEADING_POSITION = /^(\d+)[.)]\s+(.+)$/u;
 const MARK_LINE = /^\s*(?:[-*+•]\s+)?(?:\*\*)?tarefa\s+(\d{1,2})\s*:\s*(pronta|em andamento)\.?(?:\*\*)?\.?\s*$/iu;
+
+function stripOwnNumber(text: string, position: number): string {
+  const match = LEADING_POSITION.exec(text);
+  return match && match[1] === String(position) && match[2] ? match[2] : text;
+}
 
 export function readChecklist(raw: string): { note: string; tasks: JobLiveTask[]; marks: TaskMark[] } {
   const marks: TaskMark[] = [];
@@ -39,7 +45,8 @@ export function readChecklist(raw: string): { note: string; tasks: JobLiveTask[]
       if (notes.at(-1)?.trimEnd().endsWith(":")) notes.pop();
     }
     const status = /x/iu.test(mark) ? "completed" : mark.trim() ? "inProgress" : "pending";
-    tasks.push({ text: task.replace(/\s+/gu, " ").trim(), status });
+    const text = stripOwnNumber(task.replace(/\s+/gu, " ").trim(), tasks.length + 1);
+    tasks.push({ text, status });
   }
   return tasks.length < 2 ? { note: unmarked, tasks: [], marks } : { note: notes.join("\n"), tasks, marks };
 }
