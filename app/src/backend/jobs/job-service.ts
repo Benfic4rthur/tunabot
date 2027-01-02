@@ -177,6 +177,7 @@ import {
   PAUSE_ORDER,
   withoutPauseMarker,
 } from "./job-pause-order";
+import { readAutoApproveAgentPermissions, saveAutoApproveAgentPermissions } from "./job-permission";
 import { extendDiary, JobProgressStore, type SavedJobProgress, savedDiary } from "./job-progress-store";
 import {
   QUOTA_BLIND_RETRY_MS,
@@ -453,6 +454,17 @@ export class JobService {
     return saved;
   }
 
+  getAutoApproveAgentPermissions(): boolean {
+    return readAutoApproveAgentPermissions(this.db.db);
+  }
+
+  setAutoApproveAgentPermissions(enabled: boolean): boolean {
+    const saved = saveAutoApproveAgentPermissions(this.db.db, enabled, this.#now());
+    this.#emit({ type: "workspace-updated" });
+    if (saved) void this.#acceptWaitingPermissions().catch(() => undefined);
+    return saved;
+  }
+
   setArchived(input: SetArchivedInput): JobArchive {
     const archive = readArchive(this.db.db);
     const jobs = new Set(archive.jobs);
@@ -579,6 +591,7 @@ export class JobService {
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
       defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
       autoEscalateReviewEffort: this.db.getAutoEscalateReviewEffort(),
+      autoApproveAgentPermissions: readAutoApproveAgentPermissions(this.db.db),
       archive: readArchive(this.db.db),
     };
   }
@@ -609,6 +622,7 @@ export class JobService {
       defaultRoleAssignments: this.db.getDefaultRoleAssignments(),
       defaultRoleModelConfigs: this.db.getDefaultRoleModelConfigs(),
       autoEscalateReviewEffort: this.db.getAutoEscalateReviewEffort(),
+      autoApproveAgentPermissions: readAutoApproveAgentPermissions(this.db.db),
       stageUsage: this.#usage.list(jobId),
       liveUsage: job.status === "running" ? (this.#liveUsage.get(jobId) ?? null) : null,
       liveActivity: job.status === "running" ? (this.#liveActivity.get(jobId) ?? null) : null,
@@ -2398,6 +2412,7 @@ export class JobService {
         ...this.#requestContext(job),
         correctionNotes: [],
         isPauseRequested: () => this.#safePause.has(jobId),
+        isAutoApproveEnabled: () => readAutoApproveAgentPermissions(this.db.db),
         saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
         ...this.#usageCallbacks(jobId),
         recordAction: (actor, title, body, metadata) => {
@@ -2675,6 +2690,7 @@ export class JobService {
             handoffNote,
             hasSavedTaskList,
             isPauseRequested: () => this.#safePause.has(jobId),
+            isAutoApproveEnabled: () => readAutoApproveAgentPermissions(this.db.db),
             ignoreLowQuota: this.#ignoresLowQuota(jobId, providerId),
             sessionMap: this.db.getSessionMap(jobId),
             saveSessionMap: (next) => this.db.setSessionMap(jobId, next, this.#now()),
@@ -4329,6 +4345,7 @@ export class JobService {
       handoffNote,
       hasSavedTaskList,
       isPauseRequested: () => this.#safePause.has(job.id),
+      isAutoApproveEnabled: () => readAutoApproveAgentPermissions(this.db.db),
       ignoreLowQuota: this.#ignoresLowQuota(job.id, providerId),
       sessionMap: this.db.getSessionMap(job.id),
       saveSessionMap: (next) => this.db.setSessionMap(job.id, next, this.#now()),
@@ -5358,7 +5375,7 @@ export class JobService {
       if (request.includes(note.text)) this.#work.closeReviewNote(note.id, now);
   }
 
-  async answerPermission({ jobId, permissionId, allow }: AnswerJobPermissionInput): Promise<JobDetail> {
+  async answerPermission({ jobId, permissionId, allow, allowAlways }: AnswerJobPermissionInput): Promise<JobDetail> {
     const job = this.#requireJob(jobId);
     const asked = this.#permissions.get(jobId)?.find((entry) => entry.id === permissionId);
     const answered = asked && (await this.#executorFor(job.executionMode).answerPermission?.(permissionId, allow));
@@ -5368,13 +5385,43 @@ export class JobService {
       kind: "system_notice",
       actor: "system",
       stage: job.currentStage,
-      title: allow ? "Você permitiu" : "Você recusou",
+      title: allow ? (allowAlways ? "Você permitiu sempre" : "Você permitiu") : "Você recusou",
       body: `${asked.title}.${asked.detail ? `\n\n${asked.detail}` : ""}`,
-      metadata: { permission: true, allowed: allow },
+      metadata: { permission: true, allowed: allow, ...(allow && allowAlways ? { allowAlways: true } : {}) },
       createdAt: this.#now(),
     });
+    if (allow && allowAlways) {
+      saveAutoApproveAgentPermissions(this.db.db, true, this.#now());
+      await this.#acceptWaitingPermissions(permissionId);
+      this.#emit({ type: "workspace-updated", jobId });
+    }
     this.#emit({ type: "job-updated", jobId });
     return this.getJob(jobId);
+  }
+
+  async #acceptWaitingPermissions(skipPermissionId?: string): Promise<void> {
+    for (const [waitingJobId, list] of [...this.#permissions.entries()]) {
+      const waitingJob = this.db.getJobSummary(waitingJobId);
+      if (!waitingJob) continue;
+      const executor = this.#executorFor(waitingJob.executionMode);
+      const actor = this.#stageProvider(waitingJob);
+      for (const pending of [...list]) {
+        if (pending.id === skipPermissionId || pending.reason) continue;
+        const ok = await executor.answerPermission?.(pending.id, true).catch(() => false);
+        if (!ok || this.#disposed) continue;
+        this.db.appendTimelineEvent({
+          jobId: waitingJobId,
+          kind: "agent_action",
+          actor,
+          stage: waitingJob.currentStage,
+          title: "Permissão aceita automaticamente",
+          body: [pending.title, pending.detail].filter(Boolean).join("\n\n"),
+          metadata: { autoPermission: true, allowed: true },
+          createdAt: this.#now(),
+        });
+        this.#emit({ type: "job-updated", jobId: waitingJobId });
+      }
+    }
   }
 
   async #orderPause(job: JobSummary, askedAt: number): Promise<void> {

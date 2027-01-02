@@ -102,6 +102,7 @@ export interface JobStageContext {
   handoffNote?: string | null;
   hasSavedTaskList?: boolean;
   isPauseRequested?: () => boolean;
+  isAutoApproveEnabled?: () => boolean;
   ignoreLowQuota?: boolean;
   workspaceNote?: string | null;
   originalBrief?: string | null;
@@ -647,6 +648,7 @@ export interface OpenBotLiveBridge {
     disposable?: boolean;
     hasSavedTaskList?: boolean;
     isPauseRequested?: () => boolean;
+    isAutoApproveEnabled?: () => boolean;
     /** After this many minutes the agent is told to stop testing and answer with what it has. */
     timeLimitMinutes?: number;
     ignoreLowQuota?: boolean;
@@ -656,6 +658,7 @@ export interface OpenBotLiveBridge {
     onActivity?: (activity: Omit<JobLiveActivity, "stage">) => void;
     onQuotaNotice?: (notice: JobQuotaNotice) => void;
     onPermissions?: (waiting: JobPermission[]) => void;
+    onAutoPermission?: (entry: { allow: boolean; title: string; detail: string | null }) => void;
   }): Promise<OpenBotTurnResult>;
 }
 
@@ -783,6 +786,7 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         disposable: isAnswer,
         hasSavedTaskList: ctx.hasSavedTaskList ?? false,
         isPauseRequested: ctx.isPauseRequested,
+        isAutoApproveEnabled: ctx.isAutoApproveEnabled,
         ...(ctx.stageRole === "review" && !isAnswer && !sessionScope
           ? { timeLimitMinutes: REVIEW_LIMIT_MINUTES[ctx.reviewScope ?? "full"] }
           : {}),
@@ -793,6 +797,13 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
         onActivity: (activity) => ctx.reportLiveActivity?.(activity),
         onQuotaNotice: (notice) => recordQuotaNotice(ctx, notice),
         onPermissions: (waiting) => ctx.reportPermissions?.(waiting),
+        onAutoPermission: (entry) =>
+          ctx.recordAction(
+            ctx.providerId,
+            entry.allow ? "Permissão aceita automaticamente" : "Permissão fora do projeto recusada automaticamente",
+            [entry.title, entry.detail].filter(Boolean).join("\n\n"),
+            { autoPermission: true, allowed: entry.allow },
+          ),
       })
       .catch((error: unknown) => {
         if (!isAnswer && error instanceof QuotaExhaustedError && error.agentId)

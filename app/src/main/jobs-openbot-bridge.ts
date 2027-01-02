@@ -42,7 +42,7 @@ import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import { applyTaskMarks, readChecklist, type TaskMark } from "../backend/jobs/job-checklist";
 import type { OpenBotLiveBridge, OpenBotTurnResult } from "../backend/jobs/job-executor";
-import { describePermission } from "../backend/jobs/job-permission";
+import { describePermission, outsideProjectPaths } from "../backend/jobs/job-permission";
 import { QuotaExhaustedError } from "../backend/jobs/job-quota-wait";
 import { onlyCleansOwnTemporaryFolder } from "../backend/jobs/job-temporary-cleanup";
 import { canConfineProcesses } from "../backend/process-confinement";
@@ -105,6 +105,10 @@ const BACKGROUND_WAIT_NUDGE =
 const TIME_LIMIT_REPEAT_MS = 10 * 60 * 1_000;
 const TIME_LIMIT_NOTICE =
   "Aviso do TunaBot: o tempo desta etapa acabou. Não comece nenhum teste novo e não repita nenhum. Se há um teste rodando, encerre só ele. Limpe o que você criou e dê agora a resposta final completa, com o que já conferiu, a lista de todos os defeitos encontrados e o que ficou sem testar.";
+const OUTSIDE_PROJECT_PERMISSION_NOTICE =
+  "Aviso do TunaBot: o pedido de acesso a uma pasta fora do projeto foi recusado automaticamente para manter o isolamento. Continue o trabalho usando apenas arquivos dentro da pasta do projeto.";
+const AUTO_PERMISSION_RETRY_FAILED_REASON =
+  "Não foi possível responder automaticamente a este pedido. Confirme abaixo para o trabalho continuar.";
 const POST_TURN_LIMIT_WAIT_MS = 150;
 const USAGE_LOOKUP_TIMEOUT_MS = 1_500;
 const QUOTA_LOOKUP_TIMEOUT_MS = 8_000;
@@ -822,6 +826,45 @@ export function createOpenBotLiveBridge(
       () => true,
       () => false,
     );
+  const respondWithRetry = async (requestId: AgentApproval["requestId"], allow: boolean): Promise<boolean> => {
+    if (await respond(requestId, allow)) return true;
+    return respond(requestId, allow);
+  };
+  const checkAgentIsolation = (
+    agentId: string,
+    providerId: AgentProviderId,
+    projectPath: string,
+    protectedWorkspace: boolean,
+  ): { active: true } | { active: false; reason: string } => {
+    if (!protectedWorkspace) {
+      return {
+        active: false,
+        reason: "A resposta automática não foi usada porque esta etapa não está com isolamento de pasta ativo.",
+      };
+    }
+    const actual = service.listAgents().find((agent) => agent.id === agentId);
+    if (
+      actual?.access !== "workspace" ||
+      actual.provider !== providerId ||
+      actual.additionalFolders?.length !== 1 ||
+      actual.additionalFolders[0] !== projectPath
+    ) {
+      return {
+        active: false,
+        reason: "A resposta automática não foi usada porque o isolamento do agente na pasta do projeto não está ativo.",
+      };
+    }
+    const requiresProcessConfinement =
+      agentProviderDescriptor(providerId).workspaceEnforcement === "confined-process" ||
+      (process.platform === "win32" && (providerId === "claude" || providerId === "codex"));
+    if (requiresProcessConfinement && !canConfineProcesses()) {
+      return {
+        active: false,
+        reason: "A resposta automática não foi usada porque o isolador nativo do sistema não está ativo.",
+      };
+    }
+    return { active: true };
+  };
   return {
     async answerPermission(permissionId, allow) {
       const requestId = permissions.get(permissionId);
@@ -1214,10 +1257,10 @@ export function createOpenBotLiveBridge(
           if (event.type === "approval" && event.approval.agentId === activeAgentId) {
             const { approval } = event;
             const { requestId } = approval;
-            const askUser = () => {
+            const askUser = (reason?: string | null) => {
               const id = randomUUID();
               permissions.set(id, requestId);
-              waiting.set(requestId, describePermission(id, label, approval));
+              waiting.set(requestId, describePermission(id, label, approval, reason));
               stopTaskListNudge();
               markActivity();
               reportPermissions();
@@ -1226,10 +1269,54 @@ export function createOpenBotLiveBridge(
               void respond(requestId, false);
               return;
             }
-            if (onlyCleansOwnTemporaryFolder(approval, input.projectPath)) {
-              void respond(requestId, true).then((accepted) => {
-                if (!accepted) askUser();
+            if (input.isAutoApproveEnabled?.() !== true) {
+              if (onlyCleansOwnTemporaryFolder(approval, input.projectPath)) {
+                void respond(requestId, true).then((accepted) => {
+                  if (!accepted) askUser();
+                });
+                return;
+              }
+              askUser();
+              return;
+            }
+            const isolation = checkAgentIsolation(
+              activeAgentId,
+              input.providerId,
+              input.projectPath,
+              Boolean(input.protectedWorkspace),
+            );
+            if (!isolation.active) {
+              askUser(isolation.reason);
+              return;
+            }
+            const outside = outsideProjectPaths(approval, input.projectPath);
+            const described = describePermission("", label, approval);
+            const respondAutomatically = (allow: boolean, steerNotice?: string) => {
+              void respondWithRetry(requestId, allow).then((answered) => {
+                if (answered) {
+                  input.onAutoPermission?.({
+                    allow,
+                    title: described.title,
+                    detail: described.detail,
+                  });
+                  if (steerNotice && !settled && !input.signal.aborted) {
+                    void steerIntoTurn(service, activeAgentId, steerNotice).catch(() => false);
+                  }
+                  return;
+                }
+                if (!settled && !input.signal.aborted) askUser(AUTO_PERMISSION_RETRY_FAILED_REASON);
               });
+            };
+            if (outside.length > 0) {
+              respondAutomatically(false, OUTSIDE_PROJECT_PERMISSION_NOTICE);
+              return;
+            }
+            const hasProjectScopedPermissions =
+              approval.kind === "permissions" &&
+              ((approval.permissions?.fileSystem.read.length ?? 0) > 0 ||
+                (approval.permissions?.fileSystem.write.length ?? 0) > 0);
+            if (approval.kind === "command" || approval.kind === "file-change" || hasProjectScopedPermissions) {
+              respondAutomatically(true);
               return;
             }
             askUser();

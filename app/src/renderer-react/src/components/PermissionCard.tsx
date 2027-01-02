@@ -1,5 +1,5 @@
 import type { JobPermission } from "@openbot/contracts/ipc-jobs";
-import { Check, ShieldQuestion, X } from "lucide-react";
+import { Check, CheckCheck, ShieldQuestion, X } from "lucide-react";
 
 export function PermissionCard({
   permission,
@@ -8,7 +8,7 @@ export function PermissionCard({
 }: {
   permission: JobPermission;
   busy: boolean;
-  onAnswer: (permissionId: string, allow: boolean) => void;
+  onAnswer: (permissionId: string, allow: boolean, allowAlways?: boolean) => void;
 }) {
   return (
     <section
@@ -20,7 +20,7 @@ export function PermissionCard({
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-medium text-amber-100">{permission.title}</h2>
           <p className="mt-0.5 text-xs text-zinc-300">
-            O trabalho espera a sua resposta. Se você recusar, ele continua sem fazer isso.
+            {permission.reason ?? "O trabalho espera a sua resposta. Se você recusar, ele continua sem fazer isso."}
           </p>
           {permission.detail && (
             <pre className="mt-2.5 max-h-36 overflow-auto rounded-lg border border-white/[0.08] bg-black/30 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-zinc-300">
@@ -47,6 +47,15 @@ export function PermissionCard({
         >
           <Check className="h-3.5 w-3.5" />
           Permitir
+        </button>
+        <button
+          type="button"
+          onClick={() => onAnswer(permission.id, true, true)}
+          disabled={busy}
+          className="inline-flex items-center gap-2 rounded-xl border border-amber-300/45 bg-amber-300/15 px-4 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-300/25 disabled:opacity-50"
+        >
+          <CheckCheck className="h-3.5 w-3.5" />
+          Permitir sempre
         </button>
       </div>
     </section>

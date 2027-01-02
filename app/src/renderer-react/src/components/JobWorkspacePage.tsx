@@ -157,7 +157,7 @@ interface JobWorkspacePageProps {
   onDismissPlan: () => void;
   onResume: () => void;
   onSafePause?: (enabled: boolean) => void;
-  onAnswerPermission?: (permissionId: string, allow: boolean) => void;
+  onAnswerPermission?: (permissionId: string, allow: boolean, allowAlways?: boolean) => void;
   onCancelQuotaWait?: () => void;
   onDecideApproval: (input: {
     approved: boolean;

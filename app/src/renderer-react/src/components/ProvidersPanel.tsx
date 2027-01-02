@@ -73,6 +73,7 @@ interface ProvidersPanelProps {
   defaultRoleAssignments: JobRoleAssignments;
   defaultRoleModelConfigs: JobRoleModelConfigs;
   autoEscalateReviewEffort?: boolean;
+  autoApproveAgentPermissions?: boolean;
   githubStatus: GitHubConnectorStatus;
   githubRepositories: GitHubConnectorRepository[];
   githubBusy: boolean;
@@ -92,6 +93,7 @@ interface ProvidersPanelProps {
   onSaveDefaultRoles: (next: JobRoleAssignments) => void;
   onSaveDefaultRoleModelConfigs: (next: JobRoleModelConfigs) => void;
   onToggleAutoEscalateReviewEffort?: (enabled: boolean) => void;
+  onToggleAutoApproveAgentPermissions?: (enabled: boolean) => void;
   onConnectGitHub: () => void;
   onCancelGitHub: () => void;
   onDisconnectGitHub: () => void;
@@ -106,6 +108,7 @@ export function ProvidersPanel({
   defaultRoleAssignments,
   defaultRoleModelConfigs,
   autoEscalateReviewEffort = true,
+  autoApproveAgentPermissions = false,
   githubStatus,
   githubRepositories,
   githubBusy,
@@ -125,6 +128,7 @@ export function ProvidersPanel({
   onSaveDefaultRoles,
   onSaveDefaultRoleModelConfigs,
   onToggleAutoEscalateReviewEffort,
+  onToggleAutoApproveAgentPermissions,
   onConnectGitHub,
   onCancelGitHub,
   onDisconnectGitHub,
@@ -256,6 +260,39 @@ export function ProvidersPanel({
                   <span
                     className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
                       autoEscalateReviewEffort ? "translate-x-5.5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
+            {onToggleAutoApproveAgentPermissions && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#121316] px-4 py-3">
+                <div className="min-w-0 grow basis-72">
+                  <div className="text-xs font-medium text-zinc-200">
+                    Aceitar permissões dos agentes automaticamente
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                    Vale para todos os agentes e projetos, sem reiniciar. Com o isolamento ativo, aceita comandos e
+                    alterações dentro do projeto e recusa sozinho acessos a pastas fora dele. Se o isolamento não
+                    estiver ativo, o cartão volta a pedir sua confirmação.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoApproveAgentPermissions}
+                  aria-label="Aceitar permissões dos agentes automaticamente"
+                  disabled={busyProvider === "roles"}
+                  onClick={() => onToggleAutoApproveAgentPermissions(!autoApproveAgentPermissions)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50 ${
+                    autoApproveAgentPermissions
+                      ? "border-blue-400/50 bg-blue-500/80"
+                      : "border-white/[0.12] bg-white/[0.08]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                      autoApproveAgentPermissions ? "translate-x-5.5" : "translate-x-1"
                     }`}
                   />
                 </button>

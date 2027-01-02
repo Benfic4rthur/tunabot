@@ -2105,6 +2105,8 @@ const openbotApi: OpenBotDesktopApi = {
     setJobRoleModelConfigs: decodeJobDetail,
     getAutoEscalateReviewEffort: decodeJobBoolean,
     setAutoEscalateReviewEffort: decodeJobBoolean,
+    getAutoApproveAgentPermissions: decodeJobBoolean,
+    setAutoApproveAgentPermissions: decodeJobBoolean,
     setProjectAgentConfig: decodeJobProjectSummary,
     setProjectGitHubRepo: decodeJobProjectSummary,
     setJobGitHubRepo: decodeJobDetail,

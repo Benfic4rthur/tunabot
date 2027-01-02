@@ -159,3 +159,91 @@ it("still asks when the command runs outside the project or in an unknown folder
   expect(cleanup(CLEANUP_SCRIPT, "C:\\projetos\\outro")).toBe(false);
   expect(cleanup(CLEANUP_SCRIPT, null)).toBe(false);
 });
+
+it("always-allow accepts current and waiting permissions and stays saved after reopening", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tunabot-permissao-sempre-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  const folderPath = join(root, "projeto");
+  mkdirSync(folderPath);
+  writeFileSync(join(folderPath, "package.json"), "{}");
+  const dbPath = join(root, "jobs.db");
+  const firstAsked = describePermission("pedido-a", "GPT (Codex)", {
+    requestId: 1,
+    agentId: "agente",
+    threadId: "conversa",
+    turnId: "vez",
+    kind: "command",
+    command: "npm test",
+    cwd: folderPath,
+    reason: null,
+    grantRoot: null,
+    permissions: null,
+  });
+  const secondAsked = describePermission("pedido-b", "GPT (Codex)", {
+    requestId: 2,
+    agentId: "agente",
+    threadId: "conversa",
+    turnId: "vez",
+    kind: "command",
+    command: "npm run build",
+    cwd: folderPath,
+    reason: null,
+    grantRoot: null,
+    permissions: null,
+  });
+  const answers: Array<[string, boolean]> = [];
+  let releaseTurn = () => {};
+  const jobs = new JobService({
+    dbPath,
+    liveExecutor: new OpenBotLiveStageExecutor({
+      getProviderStatuses: () =>
+        (["codex", "claude", "antigravity"] as const).map((id) => ({
+          id,
+          displayName: id,
+          state: "available",
+          version: null,
+          message: null,
+        })),
+      answerPermission: async (id, allow) => {
+        answers.push([id, allow]);
+        if (answers.length >= 2) releaseTurn();
+        return true;
+      },
+      runIsolatedProviderTurn: async ({ role, onPermissions }) => {
+        if (role !== "implement") return { agentId: role, replyText: "Veredicto: Aprovado. Feito." };
+        const done = new Promise<void>((resolve) => {
+          releaseTurn = resolve;
+        });
+        onPermissions?.([firstAsked, secondAsked]);
+        await done;
+        onPermissions?.([]);
+        return { agentId: role, replyText: "Feito." };
+      },
+    }),
+  });
+  cleanups.push(() => jobs.dispose());
+
+  expect(jobs.getAutoApproveAgentPermissions()).toBe(false);
+  expect(jobs.getWorkspace().autoApproveAgentPermissions).toBe(false);
+
+  const jobId = jobs.createJob({ executionMode: "openbot_live" }).job.id;
+  await jobs.setJobFolder({ jobId, folderPath });
+  await jobs.confirmJobStart({ jobId, taskDescription: "Testar e compilar" });
+  await jobs.waitForIdle(jobId);
+  jobs.approveJobPlan({ jobId });
+  await expect.poll(() => jobs.permission(jobId)?.id).toBe("pedido-a");
+
+  const updated = await jobs.answerPermission({ jobId, permissionId: "pedido-a", allow: true, allowAlways: true });
+  expect(updated.autoApproveAgentPermissions).toBe(true);
+  await jobs.waitForIdle(jobId);
+  expect(answers).toEqual([
+    ["pedido-a", true],
+    ["pedido-b", true],
+  ]);
+
+  jobs.dispose();
+  const reopened = new JobService({ dbPath });
+  cleanups.push(() => reopened.dispose());
+  expect(reopened.getAutoApproveAgentPermissions()).toBe(true);
+  expect(reopened.getWorkspace().autoApproveAgentPermissions).toBe(true);
+});

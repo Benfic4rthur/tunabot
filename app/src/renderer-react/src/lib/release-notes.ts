@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.26",
+    date: "01/01/2027",
+    items: [
+      "Nova opção nas configurações para aceitar permissões dos agentes automaticamente (desligada por padrão), sem precisar reiniciar.",
+      "Novo botão Permitir sempre no cartão de permissão, que aceita o pedido atual e os que já estão esperando e liga a opção.",
+      "Com a opção ligada e o isolamento ativo, pedidos de acesso a pastas fora do projeto são recusados sozinhos e cada resposta automática vai para o registro do trabalho.",
+    ],
+  },
+  {
     version: "0.113.25",
     date: "01/01/2027",
     items: [

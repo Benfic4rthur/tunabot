@@ -88,6 +88,8 @@ export interface JobsApi {
   setJobRoleModelConfigs(input: SetJobRoleModelConfigsInput): Promise<JobDetail>;
   getAutoEscalateReviewEffort?(): Promise<boolean>;
   setAutoEscalateReviewEffort?(enabled: boolean): Promise<boolean>;
+  getAutoApproveAgentPermissions?(): Promise<boolean>;
+  setAutoApproveAgentPermissions?(enabled: boolean): Promise<boolean>;
   setProjectAgentConfig(input: SetProjectAgentConfigInput): Promise<JobProjectSummary>;
   setProjectGitHubRepo(input: SetProjectGitHubRepoInput): Promise<JobProjectSummary>;
   setJobGitHubRepo(input: SetJobGitHubRepoInput): Promise<JobDetail>;

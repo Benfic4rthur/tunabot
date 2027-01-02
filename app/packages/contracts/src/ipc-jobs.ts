@@ -445,6 +445,7 @@ export interface JobWorkspaceOverview {
   defaultRoleAssignments: JobRoleAssignments;
   defaultRoleModelConfigs: JobRoleModelConfigs;
   autoEscalateReviewEffort?: boolean;
+  autoApproveAgentPermissions?: boolean;
 }
 
 export interface JobPermission {
@@ -452,6 +453,7 @@ export interface JobPermission {
   agent: string;
   title: string;
   detail: string | null;
+  reason?: string | null;
   askedAt: string;
 }
 
@@ -459,6 +461,7 @@ export interface AnswerJobPermissionInput {
   jobId: string;
   permissionId: string;
   allow: boolean;
+  allowAlways?: boolean;
 }
 
 /** A light detail the evaluation kept for later instead of opening another round. */
@@ -489,6 +492,7 @@ export interface JobDetail {
   defaultRoleAssignments: JobRoleAssignments;
   defaultRoleModelConfigs: JobRoleModelConfigs;
   autoEscalateReviewEffort?: boolean;
+  autoApproveAgentPermissions?: boolean;
   stageUsage?: JobStageUsage[];
   liveUsage?: JobLiveUsage | null;
   liveActivity?: JobLiveActivity | null;
@@ -976,10 +980,14 @@ export function parseRemoveJobReviewNoteInput(value: unknown): RemoveJobReviewNo
 export function parseAnswerJobPermissionInput(value: unknown): AnswerJobPermissionInput {
   const record = requireRecord(value, "AnswerJobPermissionInput");
   if (typeof record.allow !== "boolean") throw new Error("Invalid permission answer.");
+  if (record.allowAlways !== undefined && typeof record.allowAlways !== "boolean")
+    throw new Error("Invalid permission always flag.");
+  if (record.allowAlways === true && !record.allow) throw new Error("Cannot always allow while declining.");
   return {
     jobId: requireNonEmptyString(record.jobId, "jobId"),
     permissionId: requireNonEmptyString(record.permissionId, "permissionId"),
     allow: record.allow,
+    ...(record.allowAlways === true ? { allowAlways: true } : {}),
   };
 }
 

@@ -1957,3 +1957,245 @@ describe("automatic task list nudge", () => {
     }
   });
 });
+
+describe("automatic agent permission approval", () => {
+  const baseWork = {
+    jobId: "job_auto_perm",
+    role: "implement" as const,
+    providerId: "codex" as const,
+    projectName: "SampleApp",
+    projectPath: "C:\\temp\\sample-app",
+    protectedWorkspace: true,
+    hasSavedTaskList: true,
+    prompt: "Execute a tarefa.",
+  };
+
+  const emitApproval = (
+    env: ReturnType<typeof createFakeEnvironment>,
+    overrides: Partial<Extract<AgentEvent, { type: "approval" }>["approval"]>,
+  ) =>
+    env.emitter.emit("event", {
+      type: "approval",
+      approval: {
+        requestId: 100,
+        agentId: "agent_1",
+        threadId: "thread_1",
+        turnId: "turn_1",
+        kind: "command",
+        command: "npm test",
+        cwd: "C:\\temp\\sample-app",
+        reason: null,
+        grantRoot: null,
+        permissions: null,
+        ...overrides,
+      },
+    });
+
+  it("accepts commands, deletions, file changes inside project, and require_escalated without showing a card when enabled and isolated", async () => {
+    const env = createFakeEnvironment({ keepsWorking: true });
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    const seenCards: JobPermission[][] = [];
+    const logged: Array<{ allow: boolean; title: string; detail: string | null }> = [];
+    const controller = new AbortController();
+    const turn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        isAutoApproveEnabled: () => true,
+        onPermissions: (waiting) => seenCards.push(waiting),
+        onAutoPermission: (entry) => logged.push(entry),
+        signal: controller.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+
+    emitApproval(env, { requestId: 1, kind: "command", command: "npm run build" });
+    emitApproval(env, { requestId: 2, kind: "command", command: "Remove-Item -LiteralPath dist -Recurse -Force" });
+    emitApproval(env, {
+      requestId: 3,
+      kind: "command",
+      command: "start app.exe",
+      reason: "require_escalated: precisa abrir o aplicativo para validar",
+    });
+    emitApproval(env, {
+      requestId: 4,
+      kind: "file-change",
+      command: null,
+      grantRoot: "C:\\temp\\sample-app\\src\\index.ts",
+    });
+
+    await vi.waitFor(() => expect(logged).toHaveLength(4));
+    expect(env.permissionAnswers).toEqual([
+      { requestId: 1, decision: "accept" },
+      { requestId: 2, decision: "accept" },
+      { requestId: 3, decision: "accept" },
+      { requestId: 4, decision: "accept" },
+    ]);
+    expect(seenCards).toEqual([]);
+    expect(logged.every((entry) => entry.allow)).toBe(true);
+    expect(logged[1]?.detail).toContain("Remove-Item");
+    expect(logged[2]?.detail).toContain("start app.exe");
+
+    controller.abort();
+    await turn;
+  });
+
+  it("declines requests for folders outside the project without showing a card and steers the agent back inside", async () => {
+    const env = createFakeEnvironment({ keepsWorking: true });
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    const seenCards: JobPermission[][] = [];
+    const logged: Array<{ allow: boolean; title: string; detail: string | null }> = [];
+    const controller = new AbortController();
+    const turn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        isAutoApproveEnabled: () => true,
+        onPermissions: (waiting) => seenCards.push(waiting),
+        onAutoPermission: (entry) => logged.push(entry),
+        signal: controller.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+
+    emitApproval(env, {
+      requestId: 10,
+      kind: "file-change",
+      command: null,
+      grantRoot: "C:\\temp\\other-project\\secret.txt",
+    });
+    emitApproval(env, {
+      requestId: 11,
+      kind: "permissions",
+      command: null,
+      permissions: { fileSystem: { read: ["C:\\temp\\sample-app-2"], write: [] }, network: false },
+    });
+
+    await vi.waitFor(() => expect(env.permissionAnswers).toHaveLength(2));
+    expect(env.permissionAnswers).toEqual([
+      { requestId: 10, decision: "decline" },
+      { requestId: 11, decision: "decline" },
+    ]);
+    await vi.waitFor(() => expect(env.notices).toHaveLength(2));
+    expect(env.notices[0]).toContain("fora do projeto");
+    expect(env.notices[0]).toContain("dentro da pasta do projeto");
+    expect(seenCards).toEqual([]);
+    expect(logged).toHaveLength(2);
+    expect(logged.every((entry) => !entry.allow)).toBe(true);
+
+    controller.abort();
+    await turn;
+  });
+
+  it("shows the normal card with the reason when enabled but isolation is not active", async () => {
+    const env = createFakeEnvironment({ keepsWorking: true });
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    const seenCards: JobPermission[][] = [];
+    const controller = new AbortController();
+    const turn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        protectedWorkspace: false,
+        isAutoApproveEnabled: () => true,
+        onPermissions: (waiting) => seenCards.push(waiting),
+        signal: controller.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+
+    emitApproval(env, { requestId: 20, kind: "command", command: "npm test" });
+    await vi.waitFor(() => expect(seenCards.at(-1)?.length).toBe(1));
+    expect(env.permissionAnswers).toEqual([]);
+    expect(seenCards.at(-1)?.[0]?.reason).toContain("isolamento");
+
+    controller.abort();
+    await turn;
+  });
+
+  it("retries once when automatic response fails, and shows the card if it fails a second time", async () => {
+    const env = createFakeEnvironment({ keepsWorking: true });
+    const originalRespond = env.service.respondToApproval;
+    const failuresLeft = new Map<string | number, number>([
+      [30, 1],
+      [31, 2],
+    ]);
+    let calls = 0;
+    env.service.respondToApproval = (input) => {
+      calls += 1;
+      const left = failuresLeft.get(input.requestId) ?? 0;
+      if (left > 0) {
+        failuresLeft.set(input.requestId, left - 1);
+        return Effect.die(new Error("RPC failure"));
+      }
+      return originalRespond(input);
+    };
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    const seenCards: JobPermission[][] = [];
+    const controller = new AbortController();
+    const turn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        isAutoApproveEnabled: () => true,
+        onPermissions: (waiting) => seenCards.push(waiting),
+        signal: controller.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+
+    emitApproval(env, { requestId: 30, kind: "command", command: "npm test" });
+    await vi.waitFor(() => expect(env.permissionAnswers).toEqual([{ requestId: 30, decision: "accept" }]));
+    expect(calls).toBe(2);
+    expect(seenCards).toEqual([]);
+
+    emitApproval(env, { requestId: 31, kind: "command", command: "npm run lint" });
+    await vi.waitFor(() => expect(seenCards.at(-1)?.length).toBe(1));
+    expect(calls).toBe(4);
+    expect(seenCards.at(-1)?.[0]?.detail).toBe("npm run lint");
+    expect(seenCards.at(-1)?.[0]?.reason).toContain("Não foi possível responder automaticamente");
+
+    controller.abort();
+    await turn;
+  });
+
+  it("asks as before when disabled and always declines in disposable turns even when enabled", async () => {
+    const offEnv = createFakeEnvironment({ keepsWorking: true });
+    const offBridge = createOpenBotLiveBridge(offEnv.service, offEnv.folders);
+    const offCards: JobPermission[][] = [];
+    const offController = new AbortController();
+    const offTurn = offBridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        isAutoApproveEnabled: () => false,
+        onPermissions: (waiting) => offCards.push(waiting),
+        signal: offController.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(offEnv.sentPrompts).toHaveLength(1));
+
+    emitApproval(offEnv, { requestId: 40, kind: "command", command: "npm test" });
+    await vi.waitFor(() => expect(offCards.at(-1)?.length).toBe(1));
+    expect(offEnv.permissionAnswers).toEqual([]);
+    expect(offCards.at(-1)?.[0]?.reason).toBeUndefined();
+    offController.abort();
+    await offTurn;
+
+    const dispEnv = createFakeEnvironment({ keepsWorking: true });
+    const dispBridge = createOpenBotLiveBridge(dispEnv.service, dispEnv.folders);
+    const dispCards: JobPermission[][] = [];
+    const dispController = new AbortController();
+    const dispTurn = dispBridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        disposable: true,
+        isAutoApproveEnabled: () => true,
+        onPermissions: (waiting) => dispCards.push(waiting),
+        signal: dispController.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(dispEnv.sentPrompts).toHaveLength(1));
+
+    emitApproval(dispEnv, { requestId: 41, kind: "command", command: "npm test" });
+    await vi.waitFor(() => expect(dispEnv.permissionAnswers).toEqual([{ requestId: 41, decision: "decline" }]));
+    expect(dispCards).toEqual([]);
+    dispController.abort();
+    await dispTurn;
+  });
+});

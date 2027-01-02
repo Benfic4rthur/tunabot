@@ -2598,6 +2598,8 @@ export const IPC_ENDPOINTS = {
     setJobRoleModelConfigs: request<SetJobRoleModelConfigsInput, JobDetail>()("jobs:set-job-role-model-configs"),
     getAutoEscalateReviewEffort: request<undefined, boolean>()("jobs:get-auto-escalate-review-effort"),
     setAutoEscalateReviewEffort: request<boolean, boolean>()("jobs:set-auto-escalate-review-effort"),
+    getAutoApproveAgentPermissions: request<undefined, boolean>()("jobs:get-auto-approve-agent-permissions"),
+    setAutoApproveAgentPermissions: request<boolean, boolean>()("jobs:set-auto-approve-agent-permissions"),
     setProjectAgentConfig: request<SetProjectAgentConfigInput, JobProjectSummary>()("jobs:set-project-agent-config"),
     setProjectGitHubRepo: request<SetProjectGitHubRepoInput, JobProjectSummary>()("jobs:set-project-github-repo"),
     setJobGitHubRepo: request<SetJobGitHubRepoInput, JobDetail>()("jobs:set-job-github-repo"),

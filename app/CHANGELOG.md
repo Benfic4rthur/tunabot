@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.26] - 2027-01-01
+
+### Added
+
+- **Aceitar permissões dos agentes automaticamente:** nova opção nas configurações (desligada por padrão, válida para todos os agentes e projetos sem reiniciar) e botão **Permitir sempre** no cartão de permissão, que aceita o pedido atual e os pendentes e liga a opção.
+- **Proteção mantida:** com a opção ligada e o isolamento ativo, comandos, exclusões, abertura de programas, pedidos `require_escalated` e alterações dentro do projeto são aceitos na hora e registrados apenas no registro do trabalho. Acessos novos a pastas fora do projeto são recusados sozinhos com aviso ao agente para continuar dentro do projeto. Sem isolamento ativo, ou se a resposta automática falhar duas vezes, o cartão normal volta a aparecer com o motivo.
+
 ## [0.113.25] - 2027-01-01
 
 ### Fixed

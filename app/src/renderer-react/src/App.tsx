@@ -720,6 +720,19 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                       })
                   : undefined
               }
+              autoApproveAgentPermissions={workspace.autoApproveAgentPermissions ?? false}
+              onToggleAutoApproveAgentPermissions={
+                api.setAutoApproveAgentPermissions
+                  ? (enabled: boolean) =>
+                      void runProviderAction("roles", async () => {
+                        const saved = await api.setAutoApproveAgentPermissions?.(enabled);
+                        setWorkspace((current) => ({
+                          ...current,
+                          autoApproveAgentPermissions: typeof saved === "boolean" ? saved : enabled,
+                        }));
+                      })
+                  : undefined
+              }
               onConnectGitHub={() => void runGitHubAction(() => githubApi.connect())}
               onCancelGitHub={() => void runGitHubAction(() => githubApi.cancel())}
               onDisconnectGitHub={() => void runGitHubAction(() => githubApi.disconnect())}
@@ -922,10 +935,24 @@ export function App({ api: injectedApi, providersApi: injectedProvidersApi, gith
                   (detail) => setActiveJob(detail),
                 )
               }
-              onAnswerPermission={(permissionId, allow) =>
+              onAnswerPermission={(permissionId, allow, allowAlways) =>
                 void runAction(
-                  () => api.answerPermission({ jobId: activeJob.job.id, permissionId, allow }),
-                  (detail) => setActiveJob(detail),
+                  () =>
+                    api.answerPermission({
+                      jobId: activeJob.job.id,
+                      permissionId,
+                      allow,
+                      ...(allowAlways ? { allowAlways: true } : {}),
+                    }),
+                  (detail) => {
+                    setActiveJob(detail);
+                    if (allowAlways) {
+                      setWorkspace((current) => ({
+                        ...current,
+                        autoApproveAgentPermissions: detail.autoApproveAgentPermissions ?? true,
+                      }));
+                    }
+                  },
                 )
               }
               onSafePause={(enabled) =>

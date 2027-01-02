@@ -40,7 +40,7 @@ import {
 } from "@openbot/contracts/ipc-jobs";
 import { readRemoteHeat } from "@openbot/contracts/phone-link";
 import { parseTrayPanelAction } from "@openbot/contracts/tray-panel";
-import { type BrowserWindow, shell } from "electron";
+import { type BrowserWindow, type IpcMainInvokeEvent, shell } from "electron";
 import type { JobService } from "../../backend/jobs/job-service";
 import { pickFolder } from "../folder-dialog";
 import { inspectJobDeliverable, launchJobDeliverable } from "../job-deliverables";
@@ -52,7 +52,7 @@ import type { TestWindows } from "../test-windows";
 import type { TrayPanel } from "../tunabot-tray-panel";
 import type { TunaBotUpdater } from "../tunabot-updater";
 import { checkUpdateFeed } from "../update-feed-check";
-import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
+import { eventPayloadHandler, handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 
 export interface JobIpcDependencies {
   jobs: JobService;
@@ -78,6 +78,15 @@ export function jobIpcHandlers({
   const jobFolder = (jobId: string): string | null => {
     const { job } = jobs.getJob(jobId);
     return job.projectPath ?? job.draftFolderPath;
+  };
+  const assertMainWindowSender = (event: IpcMainInvokeEvent): void => {
+    const mainWindow = getMainWindow();
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+      throw new Error("Apenas o usuário pela interface do TunaBot pode alterar essa opção.");
+    }
+    if (event.senderFrame && event.senderFrame !== mainWindow.webContents.mainFrame) {
+      throw new Error("Apenas a janela principal do TunaBot pode alterar essa opção.");
+    }
   };
   return {
     jobs: {
@@ -152,7 +161,10 @@ export function jobIpcHandlers({
       resumeJob: payloadHandler(parseJobId, (jobId) => jobs.resumeAnalysisOrJob(jobId)),
       requestSafePause: payloadHandler(parseJobId, (jobId) => jobs.requestSafePause(jobId)),
       cancelSafePause: payloadHandler(parseJobId, (jobId) => jobs.cancelSafePause(jobId)),
-      answerPermission: payloadHandler(parseAnswerJobPermissionInput, (input) => jobs.answerPermission(input)),
+      answerPermission: eventPayloadHandler(parseAnswerJobPermissionInput, (event, input) => {
+        if (input.allowAlways) assertMainWindowSender(event);
+        return jobs.answerPermission(input);
+      }),
       removeReviewNote: payloadHandler(parseRemoveJobReviewNoteInput, (input) => jobs.removeReviewNote(input)),
       cancelQuotaWait: payloadHandler(parseJobId, (jobId) => jobs.cancelQuotaWait(jobId)),
       pickOnboardingFolder: payloadHandler(
@@ -209,6 +221,17 @@ export function jobIpcHandlers({
           return value;
         },
         (enabled) => jobs.setAutoEscalateReviewEffort(enabled),
+      ),
+      getAutoApproveAgentPermissions: handler(() => jobs.getAutoApproveAgentPermissions()),
+      setAutoApproveAgentPermissions: eventPayloadHandler(
+        (value) => {
+          if (typeof value !== "boolean") throw new Error("Expected boolean autoApproveAgentPermissions.");
+          return value;
+        },
+        (event, enabled) => {
+          assertMainWindowSender(event);
+          return jobs.setAutoApproveAgentPermissions(enabled);
+        },
       ),
       setProjectAgentConfig: payloadHandler(parseSetProjectAgentConfigInput, (input) =>
         jobs.setProjectAgentConfig(input),
