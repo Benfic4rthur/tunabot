@@ -24,6 +24,7 @@ import {
   type LiveBridgeAgentFolders,
   type LiveBridgeAgentService,
 } from "./jobs-openbot-bridge";
+import { AGENT_WAITING } from "./leaked-reasoning";
 
 type BridgeListener = ((event: AgentEvent) => void) | ((failure: FailureSignal) => void);
 
@@ -1570,3 +1571,27 @@ class FakeLifecycleFailure extends Error {
 function lifecycleFailure(message: string): FakeLifecycleFailure {
   return new FakeLifecycleFailure(message);
 }
+
+describe("agent thinking", () => {
+  const message = (id: string, text: string) => ({ id, text, author: "assistant", itemType: "commentary" });
+  const english = "Initial directory state must be inspected via repository status and recent commit history.";
+  const portuguese = "Verificação prévia do histórico indica conclusão das etapas anteriores.";
+
+  it("never shows the agent's thinking, in any language, from the first thought of the turn", () => {
+    const messages = [
+      message("turno:thought", `${english}\n\n${portuguese}`),
+      message("turno:message", "Vou retomar a etapa e conferir o que já está pronto."),
+      message("turno:thought:1", portuguese),
+    ];
+    expect(extractLiveActivity(messages, new Set(), portuguese).updates).toEqual([
+      "Vou retomar a etapa e conferir o que já está pronto.",
+    ]);
+  });
+
+  it("shows the waiting text while the agent has only been thinking", () => {
+    const messages = [message("turno:thought", `${english}\n\n${portuguese}`)];
+    for (const latest of [english, portuguese])
+      expect(extractLiveActivity(messages, new Set(), latest).updates).toEqual([AGENT_WAITING]);
+    expect(extractLiveActivity(messages, new Set(), "Lendo os arquivos").summary).toBe("Lendo os arquivos");
+  });
+});

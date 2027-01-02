@@ -345,6 +345,12 @@ function splitChecklist(raw: string): { note: string; tasks: JobLiveTask[] } {
     : { note: notes.join("\n"), tasks: tasks.slice(0, LIVE_TASK_LIMIT) };
 }
 
+const THOUGHT_ID = /:thought(?::|$)/u;
+
+function plainText(text: string): string {
+  return text.replace(/\s+/gu, " ").trim();
+}
+
 export function extractLiveActivity(
   messages: ReadonlyArray<{ id: string; author: string; text: string; itemType?: string | null }>,
   seenMessageIds: ReadonlySet<string>,
@@ -358,7 +364,7 @@ export function extractLiveActivity(
     footprint += message.text.length;
   }
   const visible = fresh.filter(
-    (message) => !message.id.includes(":thought:") && message.itemType !== CONVERSATION_PLAN_ITEM_TYPE,
+    (message) => !THOUGHT_ID.test(message.id) && message.itemType !== CONVERSATION_PLAN_ITEM_TYPE,
   );
   let tasks: JobLiveTask[] | null = null;
   const updates: string[] = [];
@@ -371,7 +377,13 @@ export function extractLiveActivity(
     if (earlier >= 0) updates.splice(earlier, 1);
     if (updates.at(-1) !== line) updates.push(line);
   }
-  const shownFallback = hideLeakedReasoning(hideBackgroundTaskOutput(fallbackDetail));
+  const fallbackStart = plainText(fallbackDetail)
+    .replace(/(?:…|\.{3})$/u, "")
+    .slice(0, 80);
+  const isThought =
+    fallbackStart.length > 0 &&
+    fresh.some((message) => THOUGHT_ID.test(message.id) && plainText(message.text).includes(fallbackStart));
+  const shownFallback = isThought ? "" : hideLeakedReasoning(hideBackgroundTaskOutput(fallbackDetail));
   const trimmedFallback = formattedActivityText(
     splitChecklist(shownFallback || (fallbackDetail.trim() ? AGENT_WAITING : "")).note,
   );

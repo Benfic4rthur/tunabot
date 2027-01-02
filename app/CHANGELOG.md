@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.21] - 2027-01-01
+
+### Fixed
+
+- **Pensamento do agente no painel:** o primeiro pensamento do Antigravity em cada etapa aparecia nas atualizações, às vezes em inglês. O painel agora bloqueia todo pensamento na origem, em qualquer idioma, e mostra só o que o agente escreve para você.
+
 ## [0.113.20] - 2027-01-01
 
 ### Changed
