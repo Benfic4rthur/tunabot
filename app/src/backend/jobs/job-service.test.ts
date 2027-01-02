@@ -260,8 +260,9 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         expect(evaluator?.prompt).toContain("não rode testes, não abra o programa");
         expect(evaluator?.prompt).toContain("não abra outra rodada");
         expect(implementers()[2]?.prompt).toContain("1. [x] Montar o motor");
-        expect(implementers()[2]?.prompt).toContain("exatamente a lista acima");
-        expect(implementers()[2]?.prompt).toContain("se uma delas cancelou, adiou ou mudou algum item");
+        expect(implementers()[2]?.prompt).toContain("a lista acima é fixa");
+        expect(implementers()[2]?.prompt).toContain("Não releia o projeto");
+        expect(implementers()[2]?.prompt).toContain("A lista só muda quando o usuário pede");
         expect(implementers()[2]?.prompt).not.toContain("crie uma nova");
         expect(done.timeline.filter((event) => event.title.endsWith(": Montar o motor"))).toHaveLength(1);
         expect(done.timeline.some((event) => event.metadata.quotaResumed === true && event.actor === "system")).toBe(
@@ -278,6 +279,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       try {
         const jobId = await start(service);
         expect(implementers()[1]?.prompt).toContain("Motor pronto. Falta desenhar os planetas.");
+        expect(implementers()[1]?.prompt).toContain("Diário desta etapa, do mais antigo ao mais novo:");
         await expect.poll(() => status(service, jobId), { timeout: 5_000 }).toBe("awaiting_approval");
         expect(implementers().map((call) => [call.providerId, call.existingAgentId])).toEqual([
           ["claude", undefined],

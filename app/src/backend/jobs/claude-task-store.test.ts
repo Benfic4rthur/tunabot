@@ -46,7 +46,7 @@ it("shows the agent's current list after the app reopens, without cancelled or o
     { text: "Tempo relativo", status: "pending" },
     { text: "Testar", status: "pending" },
   ];
-  expect(continueTaskList({ tasks: saved, regrouped: null }, live)).toEqual([
+  expect(continueTaskList({ tasks: saved, regrouped: null, changedByUser: true }, live)).toEqual([
     { text: "Ler o pedido", status: "completed" },
     { text: "Correção 1", status: "completed" },
     { text: "Correção 2", status: "completed" },

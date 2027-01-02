@@ -6,6 +6,7 @@ const LEFTOVER_TASKS = 3;
 export interface ResumedTaskList {
   readonly tasks: readonly JobLiveTask[];
   regrouped: ReadonlySet<string> | null;
+  changedByUser?: boolean;
 }
 
 export function continueTaskList(resumed: ResumedTaskList, live: readonly JobLiveTask[] | null): JobLiveTask[] {
@@ -25,6 +26,19 @@ export function continueTaskList(resumed: ResumedTaskList, live: readonly JobLiv
       : [],
   );
   const { regrouped } = resumed;
+  const sharesOpenTask = resumed.tasks.some((task) => task.status !== "completed" && liveKeys.has(taskKey(task)));
+  if (!resumed.changedByUser && sharesOpenTask) {
+    const liveByKey = new Map(live.map((task) => [taskKey(task), task]));
+    return [
+      ...resumed.tasks.map((task) =>
+        task.status === "completed" ? task : { ...task, status: liveByKey.get(taskKey(task))?.status ?? task.status },
+      ),
+      ...live.filter((task) => {
+        const key = taskKey(task);
+        return !savedKeys.has(key) && !(task.status === "completed" && regrouped.has(key));
+      }),
+    ];
+  }
   return [
     ...finished,
     ...live.filter((task) => {

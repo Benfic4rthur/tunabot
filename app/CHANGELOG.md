@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.22] - 2027-01-01
+
+### Changed
+
+- **Lista de tarefas fixa:** ao pausar, retomar ou trocar de agente, a lista continua na tela e o agente segue dela, sem ler o projeto de novo para montar outra. Ele só avisa o número da tarefa que começou ou terminou. A lista só muda quando você pede.
+- **Diário da etapa:** o TunaBot guarda tudo o que o agente contou na etapa e entrega a quem continua, com a última ação. O agente não relê mais o projeto inteiro ao voltar.
+
+### Fixed
+
+- **Lista escrita em palavras:** o painel agora entende a lista que o agente escreve com "Pronto", "Em andamento" e "Falta". Antes ela aparecia só como texto.
+
 ## [0.113.21] - 2027-01-01
 
 ### Fixed

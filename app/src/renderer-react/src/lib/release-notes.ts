@@ -6,6 +6,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.22",
+    date: "01/01/2027",
+    items: [
+      "A lista de tarefas ficou fixa: pausar, retomar ou trocar de agente não faz mais ele montar outra.",
+      "Quem continua o trabalho recebe um diário do que já foi feito e não relê o projeto inteiro.",
+      "A lista do Antigravity agora aparece no painel, com o que está pronto, em andamento e faltando.",
+    ],
+  },
+  {
     version: "0.113.21",
     date: "01/01/2027",
     items: ["O painel não mostra mais o pensamento interno do Antigravity, em nenhum idioma."],

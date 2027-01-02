@@ -112,6 +112,7 @@ import {
   saveJobAttachments,
   withAttachmentList,
 } from "./job-attachments";
+import { applyTaskMarks, readChecklist } from "./job-checklist";
 import { resolveJobAttachmentsFolder } from "./job-data-files";
 import type { JobDatabase } from "./job-database";
 import {
@@ -176,7 +177,7 @@ import {
   PAUSE_ORDER,
   withoutPauseMarker,
 } from "./job-pause-order";
-import { JobProgressStore, type SavedJobProgress } from "./job-progress-store";
+import { extendDiary, JobProgressStore, type SavedJobProgress, savedDiary } from "./job-progress-store";
 import {
   QUOTA_BLIND_RETRY_MS,
   QUOTA_PAUSE_MARKER,
@@ -272,8 +273,11 @@ const STUCK_LIST_MS = 3 * 60_000;
 const SIGN_IN_RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000];
 const SIGN_IN_RETRY_RESET_MS = 30 * 60_000;
 
+const CONTINUE_RULE =
+  "Continue do ponto exato em que parou. Tudo o que já foi feito está na lista e no diário abaixo: confie neles. Não releia o projeto, não rode `git diff` inteiro e não confira de novo os itens prontos. Rode só `git status --short` e abra apenas os arquivos do item que falta. Não refaça nem desfaça o que já está pronto. Só investigue mais se algo não bater com o diário.";
+const DIARY_PROMPT_CHARS = 12_000;
 const SAME_TASK_LIST_RULE =
-  "Lista de tarefas ao retomar: recrie agora, na sua ferramenta de tarefas, exatamente a lista acima, com os mesmos itens, os mesmos textos, a mesma ordem e a mesma situação de cada um. Não junte, não resuma, não renomeie e não tire nenhum item, nem os que já estão prontos. A única exceção são as mensagens do usuário, que valem mais do que a lista: se uma delas cancelou, adiou ou mudou algum item, tire ou ajuste esse item e não faça o que ele deixou para depois. Se faltar algum passo, acrescente no fim. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou ou voltou.";
+  'Lista de tarefas ao retomar: a lista acima é fixa. Ela já está na tela do usuário e continua valendo. Não monte outra, não leia o projeto para refazê-la e não junte, renomeie nem tire itens. Se ela já está na sua ferramenta de tarefas, só atualize a situação de cada item. Se não está, copie-a de uma vez, igual, ou não copie e só avise a cada mudança, em uma linha própria da mensagem: "Tarefa 3: pronta" ou "Tarefa 4: em andamento", com o número da lista acima. Comece já pelo primeiro item que falta. A lista só muda quando o usuário pede: se uma mensagem dele incluiu, cancelou ou mudou algum item, mude só esse item, mantenha os outros e mande a lista inteira atualizada. Item novo entra no fim.';
 const FRESH_TASK_LIST_RULE =
   "Lista de tarefas ao retomar: a lista antiga não aparece mais para o usuário, então crie uma nova agora, mesmo que você já tivesse uma nesta conversa. Coloque todos os passos da etapa, com os prontos já marcados como concluídos e o atual em andamento. Depois atualize a lista a cada passo que começar ou terminar: sem isso, o usuário acha que o trabalho parou.";
 
@@ -653,7 +657,7 @@ export class JobService {
         const agentTasks = activity.tasks && activity.tasks.length > 0 ? activity.tasks : null;
         const resumed = this.#resumedTasks.get(jobId);
         const listed = resumed?.stage === run.stage ? continueTaskList(resumed, agentTasks) : agentTasks;
-        const tasks = listed && keepOneTaskActive([...listed]);
+        const tasks = listed && keepOneTaskActive(applyTaskMarks(listed, agentTasks ? [] : (activity.taskMarks ?? [])));
         const current = activity.current ?? null;
         const changed = this.#changedFiles.get(jobId);
         const changedCount = changed?.runId === run.id ? changed.count : null;
@@ -1243,6 +1247,8 @@ export class JobService {
   #tellWorker(jobId: string, questionId: string, question: string): void {
     if (this.#telling.has(questionId)) return;
     this.#telling.add(questionId);
+    const kept = this.#resumedTasks.get(jobId);
+    if (kept) kept.changedByUser = true;
     void this.#deliverToWorker(jobId, questionId, question)
       .catch(() => undefined)
       .finally(() => this.#telling.delete(questionId));
@@ -1864,6 +1870,7 @@ export class JobService {
           createdAt: now,
         });
       });
+      this.#progress.remove(job.id);
       this.#emit({ type: "workspace-updated", jobId: job.id });
       if (shouldPublish && managed) {
         this.#launchTaskPublish(job.id, note);
@@ -5226,14 +5233,35 @@ export class JobService {
     const role = roleForStage(stage);
     const job = this.db.getJobSummary(jobId);
     if (!role || !job) return;
+    const updates = activity.updates.slice(-8).map(withoutPauseMarker).filter(Boolean);
     const progress: SavedJobProgress = {
       stage,
       round: job.revisionRound,
       providerId: job.roleAssignments[role],
       tasks: this.#knownTasks(jobId, stage, activity.tasks),
-      updates: activity.updates.slice(-8).map(withoutPauseMarker).filter(Boolean),
+      updates,
+      diary: extendDiary(savedDiary(this.#progress.read(jobId), stage, job.revisionRound), updates),
+      lastAction: activity.current ? `${activity.current.kind}: ${activity.current.detail}` : null,
     };
     this.#progress.write(jobId, progress);
+  }
+
+  #diaryLines(jobId: string, stage: JobStageId, updates: readonly string[]): string[] {
+    const raw = this.#progress.read(jobId);
+    const round = this.db.getJobSummary(jobId)?.revisionRound ?? 0;
+    const diary = extendDiary(savedDiary(raw, stage, round), updates);
+    const lines: string[] = [];
+    let size = 0;
+    for (const entry of diary.map(promptNote).reverse()) {
+      size += entry.length;
+      if (size > DIARY_PROMPT_CHARS) break;
+      lines.unshift(`- ${entry}`);
+    }
+    if (lines.length > 0) lines.unshift("Diário desta etapa, do mais antigo ao mais novo:");
+    const same = savedDiary(raw, stage, round).length > 0;
+    if (same && typeof raw === "object" && raw !== null && "lastAction" in raw && typeof raw.lastAction === "string")
+      lines.push(`Última ação antes de parar: ${promptNote(raw.lastAction)}`);
+    return lines;
   }
 
   #knownTasks(jobId: string, stage: JobStageId, tasks: JobLiveActivity["tasks"]): JobLiveTask[] {
@@ -5253,7 +5281,10 @@ export class JobService {
     const raw = this.#progress.read(jobId);
     if (typeof raw !== "object" || raw === null) return null;
     if (!("stage" in raw) || raw.stage !== stage || !("round" in raw) || raw.round !== round) return null;
-    return this.#withCurrentTasks(jobId, stage, parseQuotaHandoff(raw));
+    const saved = this.#withCurrentTasks(jobId, stage, parseQuotaHandoff(raw));
+    if (!saved || saved.tasks.length > 0) return saved;
+    const written = saved.updates.map((update) => readChecklist(update).tasks).findLast((tasks) => tasks.length > 0);
+    return written ? { ...saved, tasks: written } : saved;
   }
 
   #withCurrentTasks(jobId: string, stage: JobStageId, handoff: JobQuotaHandoff | null): JobQuotaHandoff | null {
@@ -5572,7 +5603,17 @@ export class JobService {
     const announced = this.#announcedTasks.get(jobId) ?? new Set<string>();
     this.#announcedTasks.set(jobId, announced);
     for (const task of tasks) if (task.status === "completed") announced.add(`${stage}:${round}:${taskKey(task)}`);
-    this.#resumedTasks.set(jobId, { stage, tasks, regrouped: null });
+    const stoppedAt =
+      this.db
+        .listStageRuns(jobId)
+        .filter((run) => run.stage === stage)
+        .findLast((run) => run.completedAt)?.completedAt ?? null;
+    const changedByUser =
+      stoppedAt !== null &&
+      this.db
+        .listTimelineEvents(jobId)
+        .some((event) => event.kind === "user_message" && event.metadata.note === true && event.createdAt > stoppedAt);
+    this.#resumedTasks.set(jobId, { stage, tasks, regrouped: null, changedByUser });
   }
 
   #quotaHandoff(jobId: string, stage: JobStageId, note: string | null): JobQuotaHandoff | null {
@@ -5834,7 +5875,7 @@ export class JobService {
       handoff.providerId === providerId
         ? `Continuação: você já estava nesta etapa e parou porque a sua franquia ${ended}.${this.#ignoresLowQuota(jobId, providerId) ? "" : " Ela renovou."}`
         : `Continuação: ${previous} começou esta etapa e parou porque a franquia dele ${ended}. Você assume a partir daqui.`,
-      "Antes de editar, rode `git status`, `git diff` e `git log --oneline -10` na pasta do projeto para ver o que já foi feito. Não desfaça o trabalho anterior: continue de onde parou.",
+      CONTINUE_RULE,
     ];
     if (handoff.tasks.length > 0) {
       this.#keepTaskList(jobId, stage, handoff.tasks);
@@ -5844,9 +5885,7 @@ export class JobService {
         lines.push(`${index + 1}. ${mark} ${task.text}`);
       });
     }
-    if (handoff.updates.length > 0) {
-      lines.push(`Últimas atualizações de ${previous}:`, ...handoff.updates.map((update) => `- ${promptNote(update)}`));
-    }
+    lines.push(...this.#diaryLines(jobId, stage, handoff.updates));
     lines.push(handoff.tasks.length > 0 ? SAME_TASK_LIST_RULE : FRESH_TASK_LIST_RULE);
     return lines.join("\n");
   }
@@ -5878,7 +5917,7 @@ export class JobService {
         : "Você já estava trabalhando nesta etapa e ela foi interrompida (o TunaBot foi fechado ou pausado, ou a etapa parou de responder).";
     const lines = [
       `Continuação: ${who}`,
-      "Antes de editar, rode `git status`, `git diff` e `git log --oneline -10` na pasta do projeto para ver o que já foi feito. Não refaça nem desfaça o que já está pronto: continue de onde parou.",
+      CONTINUE_RULE,
       "Se um teste ou comando estava rodando quando parou, rode de novo só ele.",
       ...(roleForStage(stage) === "review"
         ? [
@@ -5894,9 +5933,7 @@ export class JobService {
         lines.push(`${index + 1}. ${mark} ${task.text}`);
       });
     }
-    if (saved && saved.updates.length > 0) {
-      lines.push("Últimas atualizações antes de parar:", ...saved.updates.map((update) => `- ${promptNote(update)}`));
-    }
+    lines.push(...this.#diaryLines(jobId, stage, saved?.updates ?? []));
     lines.push(saved && saved.tasks.length > 0 ? SAME_TASK_LIST_RULE : FRESH_TASK_LIST_RULE);
     return lines.join("\n");
   }

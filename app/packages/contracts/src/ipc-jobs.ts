@@ -1339,6 +1339,7 @@ export interface JobLiveActivity {
   progressPercent?: number | null;
   progressHint?: string | null;
   tasks?: JobLiveTask[] | null;
+  taskMarks?: { number: number; status: JobLiveTask["status"] }[];
   current?: JobLiveAction | null;
   tally?: JobLiveTally | null;
   workSinceTask?: number;
