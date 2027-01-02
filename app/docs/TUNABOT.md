@@ -2,7 +2,7 @@
 
 O TunaBot é uma versão pessoal do [OpenBot](https://github.com/openbot-hub/openbot). Ele mantém o motor Electron, Node, SQLite e os provedores de agentes, e troca a experiência principal por uma interface em **React 19** organizada por **Projetos** e **Trabalhos**.
 
-Este guia descreve a versão **0.113.18**. Para usar o programa, comece pelo [README](../../README.md). Para Onboarding, política Git, auditoria e pull requests, veja o [guia próprio](TUNABOT-ONBOARDING-AUDITORIA-PR.md).
+Este guia descreve a versão **0.113.19**. Para usar o programa, comece pelo [README](../../README.md). Para Onboarding, política Git, auditoria e pull requests, veja o [guia próprio](TUNABOT-ONBOARDING-AUDITORIA-PR.md).
 
 O código do aplicativo fica na pasta `app` do repositório. Os caminhos deste guia partem dela.
 

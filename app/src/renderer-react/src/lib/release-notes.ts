@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.19",
+    date: "01/01/2027",
+    items: [
+      "Tarefas de uma entrega antiga não voltam mais para a lista como concluídas.",
+      "Ao retomar um trabalho pausado, uma lista antiga é descartada e o agente monta a lista certa.",
+    ],
+  },
+  {
     version: "0.113.18",
     date: "01/01/2027",
     items: [

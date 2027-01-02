@@ -40,8 +40,14 @@ export function restoreClaudePlan(
   state: ClaudePlanState,
   configFolder: string,
   sessionId: string,
-  updatedId = Number.POSITIVE_INFINITY,
+  update: unknown = {},
 ): void {
+  const change = isRecord(update) ? update : {};
+  const known = state.steps;
+  if (known.size > 0 && change.status === "deleted") return;
+  const taskId = isString(change.taskId) ? change.taskId : null;
+  const resumesOlderList = known.size === 0 && change.status === "in_progress" && taskId !== null;
+  const updatedId = resumesOlderList ? Number.parseInt(taskId, 10) : Number.POSITIVE_INFINITY;
   const folder = join(configFolder, "tasks", sessionId);
   let names: string[];
   try {
@@ -73,17 +79,22 @@ export function restoreClaudePlan(
   const firstId = currentListStart(saved, updatedId);
   const open = saved.filter((task) => task.step.status !== "completed" && task.id >= firstId);
   const listStart = Math.min(...open.map((task) => task.changedAt));
-  const known = state.steps;
-  state.steps = new Map(
+  const lastOfOlderList = Math.max(
+    ...saved
+      .filter((task) => task.id < firstId && (task.step.status !== "completed" || task.changedAt < listStart))
+      .map((task) => task.id),
+  );
+  const restored = new Map(
     saved
-      .filter((task) => (task.step.status === "completed" ? task.changedAt >= listStart : task.id >= firstId))
+      .filter((task) =>
+        task.step.status === "completed"
+          ? task.id > lastOfOlderList && task.changedAt >= listStart
+          : task.id >= firstId,
+      )
       .sort((left, right) => left.id - right.id)
       .map((task) => [String(task.id), task.step]),
   );
-  for (const [id, step] of known) state.steps.set(id, step);
-}
-
-export function claudeTaskNumber(input: unknown): number | undefined {
-  const id = isRecord(input) && isString(input.taskId) ? Number.parseInt(input.taskId, 10) : Number.NaN;
-  return Number.isNaN(id) ? undefined : id;
+  if (known.size > 0 && taskId !== null && !restored.has(taskId)) return;
+  for (const [id, step] of known) restored.set(id, step);
+  state.steps = restored;
 }

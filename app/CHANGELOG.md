@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.19] - 2027-01-01
+
+### Fixed
+
+- **Tarefas antigas que voltavam como concluídas:** quando o Claude apagava itens velhos da própria lista, o painel recarregava a lista antiga e mostrava tudo pronto. Agora apagar ou fechar um item antigo não muda a lista atual.
+- **Lista antiga ao retomar:** se a lista guardada na pausa for de uma entrega anterior, o TunaBot descarta essa lista e pede ao agente uma nova, só com o trabalho de agora.
+
 ## [0.113.18] - 2027-01-01
 
 ### Fixed

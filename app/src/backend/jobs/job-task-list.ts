@@ -1,4 +1,7 @@
 import type { JobLiveTask } from "@openbot/contracts/ipc";
+import type { JobStageId, JobStageRun, JobTimelineEvent } from "@openbot/contracts/ipc-jobs";
+
+const LEFTOVER_TASKS = 3;
 
 export interface ResumedTaskList {
   readonly tasks: readonly JobLiveTask[];
@@ -29,6 +32,25 @@ export function continueTaskList(resumed: ResumedTaskList, live: readonly JobLiv
       return !finishedKeys.has(key) && !(task.status === "completed" && regrouped.has(key));
     }),
   ];
+}
+
+export function isLeftoverList(
+  tasks: readonly JobLiveTask[],
+  stage: JobStageId,
+  runs: readonly Pick<JobStageRun, "stage" | "status" | "completedAt">[],
+  events: readonly Pick<JobTimelineEvent, "stage" | "title" | "metadata" | "createdAt">[],
+): boolean {
+  const delivered = runs.findLast((run) => run.stage === stage && run.status === "completed")?.completedAt;
+  if (!delivered) return false;
+  const olderKeys = new Set(
+    events.flatMap((event) => {
+      if (event.stage !== stage || event.metadata.taskCompleted !== true || event.createdAt > delivered) return [];
+      const text = /tarefa \d+ de \d+: (.+)$/su.exec(event.title)?.[1];
+      return text ? [taskKey({ text, status: "completed" })] : [];
+    }),
+  );
+  const older = tasks.filter((task) => task.status === "completed" && olderKeys.has(taskKey(task))).length;
+  return older >= LEFTOVER_TASKS && older * 2 > tasks.length;
 }
 
 export function keepOneTaskActive(tasks: JobLiveTask[]): JobLiveTask[] {

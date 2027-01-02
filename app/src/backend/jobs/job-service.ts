@@ -205,7 +205,7 @@ import {
   stripJsonBlock,
   ticketReference,
 } from "./job-study-flows";
-import { continueTaskList, keepOneTaskActive, type ResumedTaskList, taskKey } from "./job-task-list";
+import { continueTaskList, isLeftoverList, keepOneTaskActive, type ResumedTaskList, taskKey } from "./job-task-list";
 import { JobUsageStore } from "./job-usage-store";
 import { type JobFlowRecord, JobWorkStore } from "./job-work-store";
 
@@ -5227,7 +5227,18 @@ export class JobService {
     const raw = this.#progress.read(jobId);
     if (typeof raw !== "object" || raw === null) return null;
     if (!("stage" in raw) || raw.stage !== stage || !("round" in raw) || raw.round !== round) return null;
-    return parseQuotaHandoff(raw);
+    return this.#withCurrentTasks(jobId, stage, parseQuotaHandoff(raw));
+  }
+
+  #withCurrentTasks(jobId: string, stage: JobStageId, handoff: JobQuotaHandoff | null): JobQuotaHandoff | null {
+    if (!handoff || handoff.tasks.length === 0) return handoff;
+    const leftover = isLeftoverList(
+      handoff.tasks,
+      stage,
+      this.db.listStageRuns(jobId),
+      this.db.listTimelineEvents(jobId),
+    );
+    return leftover ? { ...handoff, tasks: [] } : handoff;
   }
 
   requestSafePause(jobId: string): JobDetail {
@@ -5755,7 +5766,9 @@ export class JobService {
     const finishedSince = this.db
       .listStageRuns(jobId)
       .some((run) => run.stage === stage && run.status === "completed" && (run.completedAt ?? "") > notice.createdAt);
-    const handoff = finishedSince ? null : parseQuotaHandoff(notice.metadata.handoff);
+    const handoff = finishedSince
+      ? null
+      : this.#withCurrentTasks(jobId, stage, parseQuotaHandoff(notice.metadata.handoff));
     if (!handoff) return null;
     const previous = jobProviderDisplayName(handoff.providerId);
     const ended = notice.metadata.quotaEarly === true ? "estava no fim" : "acabou";
