@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.18] - 2027-01-01
+
+### Fixed
+
+- **Lista de tarefas de outro pedido:** quando o Claude voltava a uma conversa antiga, tarefas que sobraram de uma entrega anterior podiam aparecer no lugar das atuais e mudar a porcentagem. O painel agora mostra só a lista do pedido de agora.
+- **Instalador aprovado é o que vai ao ar:** ao publicar um aplicativo, o agente gerava o instalador de novo mesmo com o aprovado pronto, e isso podia abrir uma janela de erro do NSIS. Se o instalador confere com o código e com o `latest.yml`, o TunaBot manda publicar o mesmo arquivo.
+
 ## [0.113.17] - 2026-12-31
 
 ### Fixed

@@ -97,11 +97,13 @@ export function findAppRelease(folder: string, repoFullName: string): AppRelease
   return null;
 }
 
-export function appReleaseRules(target: AppReleaseTarget): string {
+export function appReleaseRules(target: AppReleaseTarget, readyVersion: string | null = null): string {
   return [
     `Este projeto é um aplicativo que se atualiza sozinho pelas versões do GitHub. Depois do seu envio, o TunaBot publica a versão com os arquivos de ${target.outputDir}.`,
     "Antes do commit, confira se o número da versão é maior que o da última versão publicada no GitHub e, se não for, aumente-o do jeito que o projeto usa, junto com o histórico de versões.",
-    "Se o instalador dessa versão não existir ou for mais antigo que o código, gere-o com o comando do próprio projeto que não publica nada.",
+    readyVersion
+      ? `O instalador da versão ${readyVersion} já está pronto, foi aprovado e confere com o latest.yml: não gere outro e não mexa nos arquivos dele. Só gere de novo se você precisar aumentar o número da versão.`
+      : "Se o instalador dessa versão não existir ou for mais antigo que o código, gere-o com o comando do próprio projeto que não publica nada.",
     "Não mude mais nada no código e não crie a release nem a tag: isso é com o TunaBot.",
   ].join(" ");
 }
@@ -154,9 +156,13 @@ async function builtFiles(target: AppReleaseTarget, version: string): Promise<Re
   return files;
 }
 
-async function newerThanInstaller(target: AppReleaseTarget): Promise<string | null> {
+async function newerThanInstaller(target: AppReleaseTarget, withNewFiles = false): Promise<string | null> {
   const builtAt = statSync(join(target.outputDir, "latest.yml")).mtimeMs;
-  const tracked = await git(target.root, ["ls-files", "-z"]);
+  const tracked = await git(target.root, [
+    "ls-files",
+    "-z",
+    ...(withNewFiles ? ["--cached", "--others", "--exclude-standard"] : []),
+  ]);
   if (tracked.code !== 0) throw new Error("Não foi possível listar os arquivos do projeto.");
   for (const path of tracked.stdout.split("\0")) {
     if (!path || OUTSIDE_THE_APP.test(path)) continue;
@@ -164,6 +170,17 @@ async function newerThanInstaller(target: AppReleaseTarget): Promise<string | nu
     if (info?.isFile() && info.mtimeMs > builtAt) return path;
   }
   return null;
+}
+
+export async function readyInstallerVersion(target: AppReleaseTarget): Promise<string | null> {
+  const version = text(readRecord(join(target.root, "package.json"))?.version);
+  if (!version) return null;
+  try {
+    await builtFiles(target, version);
+    return (await newerThanInstaller(target, true)) ? null : version;
+  } catch {
+    return null;
+  }
 }
 
 function releaseNotes(root: string, version: string): string {

@@ -4,7 +4,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wri
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { type AppReleaseTarget, findAppRelease, type GhRunner, publishAppRelease } from "./job-app-release";
+import {
+  type AppReleaseTarget,
+  appReleaseRules,
+  findAppRelease,
+  type GhRunner,
+  publishAppRelease,
+  readyInstallerVersion,
+} from "./job-app-release";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -132,6 +139,22 @@ describe("versão do aplicativo no GitHub", () => {
     writeFileSync(join(app.folder, "electron-builder.yml"), CONFIG);
     writeFileSync(join(app.folder, "package.json"), JSON.stringify({ name: "site", version: "0.3.0" }));
     expect(findAppRelease(app.folder, REPO)).toBeNull();
+  });
+
+  it("manda usar o instalador aprovado e só pede outro quando ele não serve", async () => {
+    const app = project();
+    app.push();
+    expect(await readyInstallerVersion(app.target())).toBe("0.3.0");
+    expect(appReleaseRules(app.target(), "0.3.0")).toContain("não gere outro");
+    expect(appReleaseRules(app.target())).toContain("gere-o com o comando");
+    const later = new Date(Date.now() + 60_000);
+    const added = join(app.folder, "src", "novo.ts");
+    writeFileSync(added, "2");
+    utimesSync(added, later, later);
+    expect(await readyInstallerVersion(app.target())).toBeNull();
+    rmSync(added);
+    writeFileSync(join(app.folder, "dist", "Jogo-Setup-0.3.0.exe"), "quebrado");
+    expect(await readyInstallerVersion(app.target())).toBeNull();
   });
 
   it("publica os três arquivos com as novidades e não repete a mesma versão", async () => {

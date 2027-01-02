@@ -101,6 +101,7 @@ import {
   findAppRelease,
   type GhRunner,
   publishAppRelease,
+  readyInstallerVersion,
   runGh,
 } from "./job-app-release";
 import { markOnce, readArchive, restoreCutReplies, saveArchive } from "./job-archive";
@@ -2361,6 +2362,7 @@ export class JobService {
         job.executionMode === "openbot_live"
           ? await this.#currentVisibility(job, repoFullName, repoPrivate)
           : repoPrivate;
+      const readyVersion = release ? await readyInstallerVersion(release) : null;
       const stageRules = isStage
         ? "Este projeto é feito em etapas e a próxima começa logo depois deste envio, na mesma pasta. Faça o commit de tudo que é do projeto na branch atual e envie essa mesma branch: não crie outra branch nem Pull Request. O que não for do projeto deve entrar no .gitignore. O TunaBot confere no GitHub se o commit chegou."
         : null;
@@ -2398,7 +2400,11 @@ export class JobService {
         repoFullName,
         repoPrivate: visibility,
         publishRules:
-          [stageRules, release ? appReleaseRules(release) : null, this.#improves(job) ? IMPROVEMENT_VERSION_RULE : null]
+          [
+            stageRules,
+            release ? appReleaseRules(release, readyVersion) : null,
+            this.#improves(job) ? IMPROVEMENT_VERSION_RULE : null,
+          ]
             .filter(Boolean)
             .join(" ") || null,
       } satisfies Omit<GitHubPublishStageContext, "approvalNote" | "sessionMap">;

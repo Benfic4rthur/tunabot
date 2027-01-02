@@ -45,7 +45,7 @@ import { classifyFailure } from "@openbot/telemetry";
 import { Deferred, Effect, Exit, Fiber, Option, Schema, Scope, Semaphore } from "effect";
 import { z } from "zod";
 import { advertisedZodShape } from "./agent/advertised-json-schema";
-import { restoreClaudePlan } from "./agent/claude-task-store";
+import { claudeTaskNumber, restoreClaudePlan } from "./agent/claude-task-store";
 import { isTurnContextBlock } from "./agent/developer-instructions";
 import { fileChangeTarget } from "./agent/file-change-targets";
 import { USER_LANGUAGE_LINE } from "./agent/openbot-personality";
@@ -3535,7 +3535,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         let plan = foldClaudePlanCall(runtime.plan, toolCall);
         if (plan === UNTRACKED_CLAUDE_PLAN) {
           const folder = runtime.queryOptions.env?.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
-          restoreClaudePlan(runtime.plan, folder, runtime.id);
+          restoreClaudePlan(runtime.plan, folder, runtime.id, claudeTaskNumber(toolCall.input));
           plan = foldClaudePlanCall(runtime.plan, toolCall);
           if (plan === UNTRACKED_CLAUDE_PLAN && runtime.plan.steps.size > 0) plan = [...runtime.plan.steps.values()];
         }

@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.18",
+    date: "01/01/2027",
+    items: [
+      "A lista de tarefas não mostra mais itens que sobraram de um pedido antigo do mesmo projeto.",
+      "Ao publicar um aplicativo, o TunaBot usa o instalador que você aprovou, sem gerar outro.",
+    ],
+  },
+  {
     version: "0.113.17",
     date: "31/12/2026",
     items: ["O painel não mostra mais o pensamento em inglês do Antigravity enquanto ele espera um teste terminar."],

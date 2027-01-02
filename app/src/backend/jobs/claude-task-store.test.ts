@@ -53,3 +53,29 @@ it("shows the agent's current list after the app reopens, without cancelled or o
     { text: "Testar", status: "pending" },
   ]);
 });
+
+it("leaves out the unfinished list of an older request when the agent updates a recent task", () => {
+  const root = mkdtempSync(join(tmpdir(), "tunabot-tarefas-"));
+  roots.push(root);
+  const folder = join(root, "tasks", "sessao");
+  mkdirSync(folder, { recursive: true });
+  const day = 24 * 60 * 60;
+  const save = (id: number, subject: string, status: string, changedAt: number) => {
+    const path = join(folder, `${id}.json`);
+    writeFileSync(path, JSON.stringify({ id: String(id), subject, status }));
+    utimesSync(path, changedAt, changedAt);
+  };
+  save(1, "Relevo antigo", "in_progress", day);
+  save(2, "Marcas antigas", "pending", day);
+  save(3, "Entrega seguinte", "completed", day + 9_000);
+  save(4, "Preparar", "completed", 2 * day + 60);
+  save(5, "Corrigir", "in_progress", 2 * day + 90);
+  save(6, "Testar", "pending", 2 * day);
+  const restored = (updatedId: number) => {
+    const state = newClaudePlanState();
+    restoreClaudePlan(state, root, "sessao", updatedId);
+    return [...state.steps.values()].map((task) => task.step);
+  };
+  expect(restored(5)).toEqual(["Preparar", "Corrigir", "Testar"]);
+  expect(restored(2)).toContain("Marcas antigas");
+});
