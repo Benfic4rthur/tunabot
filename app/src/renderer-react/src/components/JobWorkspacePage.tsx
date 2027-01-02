@@ -1036,8 +1036,8 @@ export function JobWorkspacePage({
               disabled={busy}
               title={
                 detail.safePauseRequested
-                  ? "A pausa acontece quando a tarefa atual terminar. Clique para cancelar a pausa."
-                  : "Pausa quando a tarefa atual terminar, com o progresso salvo. Depois é só retomar."
+                  ? "O agente está salvando tudo para parar. Clique para cancelar a pausa."
+                  : "Manda o agente salvar tudo e parar agora. Depois é só retomar."
               }
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
                 detail.safePauseRequested

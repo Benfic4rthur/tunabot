@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.20] - 2027-01-01
+
+### Changed
+
+- **Pausa rápida:** ao clicar em **Pausar com segurança**, o agente recebe na hora a ordem de salvar o que está fazendo e parar, em vez de trabalhar até o fim da tarefa. Vale o que vier primeiro: a resposta dele, o fim da tarefa ou 1 minuto e meio. Ao retomar, ele volta para a mesma etapa. Cancelar a pausa também avisa o agente.
+
 ## [0.113.19] - 2027-01-01
 
 ### Fixed

@@ -6,6 +6,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.20",
+    date: "01/01/2027",
+    items: [
+      "A pausa ficou rápida: o agente recebe a ordem de salvar tudo e parar na hora.",
+      "Se ele não responder em 1 minuto e meio, o TunaBot pausa sozinho, com o que já foi gravado salvo.",
+    ],
+  },
+  {
     version: "0.113.19",
     date: "01/01/2027",
     items: [

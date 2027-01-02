@@ -2,7 +2,7 @@
 
 O TunaBot é uma versão pessoal do [OpenBot](https://github.com/openbot-hub/openbot). Ele mantém o motor Electron, Node, SQLite e os provedores de agentes, e troca a experiência principal por uma interface em **React 19** organizada por **Projetos** e **Trabalhos**.
 
-Este guia descreve a versão **0.113.19**. Para usar o programa, comece pelo [README](../../README.md). Para Onboarding, política Git, auditoria e pull requests, veja o [guia próprio](TUNABOT-ONBOARDING-AUDITORIA-PR.md).
+Este guia descreve a versão **0.113.20**. Para usar o programa, comece pelo [README](../../README.md). Para Onboarding, política Git, auditoria e pull requests, veja o [guia próprio](TUNABOT-ONBOARDING-AUDITORIA-PR.md).
 
 O código do aplicativo fica na pasta `app` do repositório. Os caminhos deste guia partem dela.
 
@@ -167,7 +167,7 @@ O TunaBot procura uma versão nova no GitHub 10 segundos depois de abrir e a cad
 2. Descreva a tarefa, digitando ou ditando, e anexe arquivos se precisar.
 3. Escolha a pasta do projeto, confira os agentes e confirme para iniciar.
 4. Leia o plano. Peça ajustes na conversa ou aprove para começar a implementação.
-5. Acompanhe as tarefas, o progresso e a franquia. **Pausar com segurança** para no fim da tarefa atual.
+5. Acompanhe as tarefas, o progresso e a franquia. **Pausar com segurança** manda o agente salvar tudo e parar. Vale o que vier primeiro: a resposta dele, o fim da tarefa atual ou o limite de 1 minuto e meio.
 6. Na aprovação final, aprove, marque o que deve voltar em **Corrigir** ou use **Pedir mudança**.
 7. Se o projeto tiver etapas, use **Continuar para a etapa N** para seguir.
 

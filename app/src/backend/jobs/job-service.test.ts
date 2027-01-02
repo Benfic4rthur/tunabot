@@ -532,11 +532,16 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
   });
 
   describe("depois de uma pausa pedida", () => {
-    const setup = async (options: { checkNetwork?: () => Promise<unknown> } = {}) => {
+    const setup = async (options: { checkNetwork?: () => Promise<unknown>; pauseLimitMs?: number } = {}) => {
       const env = createTempWorkspace();
+      const told: string[] = [];
       const roles: string[] = [];
-      let settle = { done: () => {}, fail: (_error: Error) => {} };
+      let settle = { done: (_reply?: string) => {}, fail: (_error: Error) => {} };
       const liveExecutor = new OpenBotLiveStageExecutor({
+        tellWorker: async (_jobId, text) => {
+          told.push(text);
+          return true;
+        },
         getProviderStatuses: () =>
           (["codex", "claude", "antigravity"] as const).map((id) => ({
             id,
@@ -550,7 +555,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
           if (role === "plan") return { agentId: role, replyText: "Plano pronto" };
           return await new Promise((resolve, reject) => {
             settle = {
-              done: () => resolve({ agentId: role, replyText: "Veredicto: Aprovado. Feito." }),
+              done: (reply = "Veredicto: Aprovado. Feito.") => resolve({ agentId: role, replyText: reply }),
               fail: reject,
             };
             signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
@@ -565,6 +570,7 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
         networkPollMs: 20,
         signInRetryDelays: [10, 10],
         checkNetwork: options.checkNetwork ?? (async () => undefined),
+        ...(options.pauseLimitMs === undefined ? {} : { pauseLimitMs: options.pauseLimitMs }),
       });
       const jobId = service.createJob({ executionMode: "openbot_live" }).job.id;
       await service.setJobFolder({ jobId, folderPath: env.glintFolder });
@@ -573,8 +579,63 @@ describe("JobService — isolamento, pausa inicial, retomada, agentes configurá
       service.approveJobPlan({ jobId });
       await expect.poll(() => roles.at(-1)).toBe("implement");
       const later = () => new Promise((done) => setTimeout(done, 150));
-      return { service, jobId, roles, later, done: () => settle.done(), fail: (error: Error) => settle.fail(error) };
+      return {
+        service,
+        jobId,
+        roles,
+        told,
+        later,
+        done: (reply?: string) => settle.done(reply),
+        fail: (error: Error) => settle.fail(error),
+      };
     };
+
+    it("manda o agente salvar e parar, sem dar a etapa como pronta, e volta nela ao retomar", async () => {
+      const { service, jobId, roles, told, done } = await setup();
+      try {
+        service.requestSafePause(jobId);
+        await expect.poll(() => told.length).toBe(1);
+        expect(told[0]).toContain("pediu para pausar");
+        done("**PAUSA FEITA**\n\nA tela ficou pronta. Falta testar.");
+        await service.waitForIdle(jobId);
+        const paused = service.getJob(jobId);
+        expect(paused).toMatchObject({
+          job: { status: "paused_interrupted", interruptedStage: "claude_implement" },
+          safePauseRequested: false,
+        });
+        expect(paused.timeline.at(-1)?.body).toContain("A tela ficou pronta. Falta testar.");
+        expect(roles).toEqual(["plan", "implement"]);
+        service.resumeJob(jobId);
+        await expect.poll(() => roles).toEqual(["plan", "implement", "implement"]);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("pausa sozinho quando o agente não responde a tempo", async () => {
+      const { service, jobId, roles } = await setup({ pauseLimitMs: 60 });
+      try {
+        service.requestSafePause(jobId);
+        await expect.poll(() => service.getJob(jobId).job.status).toBe("paused_interrupted");
+        expect(roles).toEqual(["plan", "implement"]);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    it("avisa o agente para continuar quando a pausa é cancelada", async () => {
+      const { service, jobId, told, later } = await setup({ pauseLimitMs: 60 });
+      try {
+        service.requestSafePause(jobId);
+        service.cancelSafePause(jobId);
+        await expect.poll(() => told.length).toBe(2);
+        expect(told[1]).toContain("cancelou a pausa");
+        await later();
+        expect(service.getJob(jobId).job.status).toBe("running");
+      } finally {
+        await service.dispose();
+      }
+    });
     const quotaEnded = () => new QuotaExhaustedError("Sem franquia disponível em Claude no momento.", Date.now() + 40);
 
     it("não continua sozinho quando a franquia acaba antes de a pausa acontecer", async () => {

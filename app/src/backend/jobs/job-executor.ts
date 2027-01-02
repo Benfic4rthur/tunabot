@@ -24,6 +24,7 @@ import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-
 import type { JobSessionMap } from "./job-database";
 import { git } from "./job-git";
 import { deliverPrompt } from "./job-long-prompt";
+import { AgentPausedError, readPauseNote } from "./job-pause-order";
 import { QuotaExhaustedError } from "./job-quota-wait";
 
 const PORTUGUESE_PROGRESS_RULE =
@@ -802,6 +803,8 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
     if (!isAnswer && result.agentId && result.agentId !== ctx.sessionMap[mapKey]) {
       ctx.saveSessionMap({ ...ctx.sessionMap, [mapKey]: result.agentId });
     }
+    const pauseNote = isAnswer ? null : readPauseNote(result.replyText);
+    if (pauseNote !== null) throw new AgentPausedError(pauseNote);
     return result.replyText;
   }
 

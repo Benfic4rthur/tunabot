@@ -169,6 +169,13 @@ import {
   viewerLogin,
 } from "./job-github";
 import { JobKindDatabase } from "./job-kind-database";
+import {
+  AgentPausedError,
+  PAUSE_CANCELLED_ORDER,
+  PAUSE_LIMIT_MS,
+  PAUSE_ORDER,
+  withoutPauseMarker,
+} from "./job-pause-order";
 import { JobProgressStore, type SavedJobProgress } from "./job-progress-store";
 import {
   QUOTA_BLIND_RETRY_MS,
@@ -230,6 +237,7 @@ export interface JobServiceOptions {
   cloneRepository?: (fullName: string, destination: string) => Promise<void>;
   worktreeRoot?: string;
   unprotectedDrives?: () => Promise<string[]>;
+  pauseLimitMs?: number;
   onNotice?: (notice: JobWorkNotice) => void;
   dbPath: string;
   protectedRoots?: readonly string[];
@@ -301,6 +309,7 @@ export class JobService {
   readonly #announcedTasks = new Map<string, Set<string>>();
   readonly #resumedTasks = new Map<string, ResumedTaskList & { stage: JobStageId }>();
   readonly #safePause = new Map<string, number>();
+  readonly #pauseLimitMs: number;
   readonly #permissions = new Map<string, JobPermission[]>();
   readonly #progress: JobProgressStore;
   readonly #signInRetries = new Map<string, { count: number; at: number }>();
@@ -340,6 +349,7 @@ export class JobService {
     this.#releaseGh = options.releaseGh ?? runGh;
     this.#clone = options.cloneRepository ?? cloneRepository;
     this.#onNotice = options.onNotice ?? null;
+    this.#pauseLimitMs = options.pauseLimitMs ?? PAUSE_LIMIT_MS;
     this.#progress = new JobProgressStore(
       join(options.dbPath === ":memory:" ? tmpdir() : dirname(options.dbPath), "tunabot-progresso"),
     );
@@ -3124,6 +3134,14 @@ export class JobService {
       const now = this.#now();
       const paused = error instanceof QuotaExhaustedError && error.early ? error : null;
       const isQuotaExhausted = paused !== null || message.startsWith("Sem franquia disponível em ");
+      if (error instanceof AgentPausedError) {
+        this.#pauseNow(
+          jobId,
+          "Pausado com segurança",
+          `Você pediu a pausa. O agente gravou o que estava fazendo e parou. Clique em Retomar trabalho para continuar daí.${error.note ? `\n\nOnde parou:\n\n${error.note}` : ""}`,
+        );
+        return;
+      }
       if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message) || isSignInFailure(message))) {
         this.#pauseNow(
           jobId,
@@ -4503,6 +4521,14 @@ export class JobService {
       const now = this.#now();
       const paused = error instanceof QuotaExhaustedError && error.early ? error : null;
       const isQuotaExhausted = paused !== null || message.startsWith("Sem franquia disponível em ");
+      if (error instanceof AgentPausedError) {
+        this.#pauseNow(
+          jobId,
+          "Pausado com segurança",
+          `Você pediu a pausa. O agente gravou o que estava fazendo e parou. Clique em Retomar trabalho para continuar daí.${error.note ? `\n\nOnde parou:\n\n${error.note}` : ""}`,
+        );
+        return;
+      }
       if (this.#safePause.has(jobId) && (isQuotaExhausted || isNetworkFailure(message) || isSignInFailure(message))) {
         this.#pauseNow(
           jobId,
@@ -5205,7 +5231,7 @@ export class JobService {
       round: job.revisionRound,
       providerId: job.roleAssignments[role],
       tasks: this.#knownTasks(jobId, stage, activity.tasks),
-      updates: activity.updates.slice(-8),
+      updates: activity.updates.slice(-8).map(withoutPauseMarker).filter(Boolean),
     };
     this.#progress.write(jobId, progress);
   }
@@ -5247,7 +5273,8 @@ export class JobService {
       throw new Error("Este trabalho não está rodando agora.");
     }
     if (!this.#safePause.has(jobId)) {
-      this.#safePause.set(jobId, Date.now());
+      const askedAt = Date.now();
+      this.#safePause.set(jobId, askedAt);
       const role = job.currentStage ? roleForStage(job.currentStage) : null;
       const label = role ? jobProviderDisplayName(job.roleAssignments[role]) : "o agente";
       this.db.appendTimelineEvent({
@@ -5256,10 +5283,19 @@ export class JobService {
         actor: "system",
         stage: job.currentStage,
         title: "Pausa com segurança pedida",
-        body: `O TunaBot pausa assim que ${label} concluir a tarefa ou o passo atual. Nada se perde: depois é só clicar em Retomar trabalho.`,
+        body: `${label} recebe a ordem de salvar tudo e parar. Se não responder logo, o TunaBot pausa sozinho. Nada se perde: depois é só clicar em Retomar trabalho.`,
         metadata: { safePause: true },
         createdAt: this.#now(),
       });
+      void this.#orderPause(job, askedAt).catch(() => undefined);
+      setTimeout(() => {
+        if (this.#disposed || this.#safePause.get(jobId) !== askedAt) return;
+        this.#pauseNow(
+          jobId,
+          "Pausado com segurança",
+          `${label} não parou a tempo e o TunaBot pausou o trabalho. O que já estava gravado ficou salvo: clique em Retomar trabalho para continuar de onde parou.`,
+        );
+      }, this.#pauseLimitMs).unref();
       this.#emit({ type: "job-updated", jobId });
     }
     return this.getJob(jobId);
@@ -5299,9 +5335,31 @@ export class JobService {
     return this.getJob(jobId);
   }
 
+  async #orderPause(job: JobSummary, askedAt: number): Promise<void> {
+    const delivered = await this.#executorFor(job.executionMode).tellWorker?.(job.id, PAUSE_ORDER);
+    if (!delivered || this.#disposed || this.#safePause.get(job.id) !== askedAt) return;
+    const providerId = this.#stageProvider(job);
+    this.db.appendTimelineEvent({
+      jobId: job.id,
+      kind: "agent_action",
+      actor: providerId,
+      stage: job.currentStage,
+      title: `${jobProviderDisplayName(providerId)} recebeu a ordem de salvar tudo e pausar`,
+      body: "",
+      metadata: { providerId },
+      createdAt: this.#now(),
+    });
+    this.#emit({ type: "job-updated", jobId: job.id });
+  }
+
   cancelSafePause(jobId: string): JobDetail {
-    this.#requireJob(jobId);
-    if (this.#safePause.delete(jobId)) this.#emit({ type: "job-updated", jobId });
+    const job = this.#requireJob(jobId);
+    if (this.#safePause.delete(jobId)) {
+      void this.#executorFor(job.executionMode)
+        .tellWorker?.(jobId, PAUSE_CANCELLED_ORDER)
+        .catch(() => undefined);
+      this.#emit({ type: "job-updated", jobId });
+    }
     return this.getJob(jobId);
   }
 
