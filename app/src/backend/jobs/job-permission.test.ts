@@ -8,6 +8,7 @@ import { describePermission } from "./job-permission";
 import { phoneControls, runPhoneAction } from "./job-phone-actions";
 import { JobPhoneNotices } from "./job-phone-view";
 import { JobService } from "./job-service";
+import { onlyCleansOwnTemporaryFolder } from "./job-temporary-cleanup";
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -98,4 +99,63 @@ it("asks on the computer and on the phone, and accepts one answer", async () => 
   await expect(jobs.answerPermission({ jobId, permissionId: "pedido-1", allow: false })).rejects.toThrow(
     "já foi respondido",
   );
+});
+
+const PROJECT = "C:\\projetos\\exemplo";
+const CLEANUP_SCRIPT = String.raw`$ErrorActionPreference='Stop'
+$dir=New-Item -ItemType Directory -Path (Join-Path (Get-Location) ('testes\resultados\revisao-'+[guid]::NewGuid().ToString('N')))
+$env:TMP=$dir.FullName; $env:CI='1'
+try {
+@'
+console.log("teste");
+'@ | node -
+}finally{
+$check=(Resolve-Path -LiteralPath $dir.FullName).Path
+if($check -match '^C:\\projetos' -and $check -eq $dir.FullName){Remove-Item -LiteralPath $check -Recurse -Force -ErrorAction Continue}
+"Restou: $(Test-Path -LiteralPath $check)"
+}`;
+
+const cleanup = (script: string, cwd: string | null = PROJECT) =>
+  onlyCleansOwnTemporaryFolder(
+    {
+      requestId: 1,
+      agentId: "agente",
+      threadId: "conversa",
+      turnId: "vez",
+      kind: "command",
+      command: `"C:\\\\WINDOWS\\\\powershell.exe" -Command '${script.replaceAll("'", `'"'"'`)}'`,
+      cwd,
+      reason: null,
+      grantRoot: null,
+      permissions: null,
+    },
+    PROJECT,
+  );
+
+it("allows a command that deletes only the temporary folder it created in the project", () => {
+  expect(cleanup(CLEANUP_SCRIPT)).toBe(true);
+  expect(cleanup(CLEANUP_SCRIPT.replace("ToString('N')", "ToString('N').Substring(0,8)"))).toBe(true);
+});
+
+it.each([
+  ["another folder", CLEANUP_SCRIPT.replace("-LiteralPath $check -Recurse", "-LiteralPath 'src' -Recurse")],
+  ["one more deletion", `${CLEANUP_SCRIPT}\nRemove-Item -LiteralPath 'partidas' -Recurse -Force`],
+  ["a deletion inside the script", CLEANUP_SCRIPT.replace("console.log", "fs.rmSync('src');console.log")],
+  ["a fixed name", CLEANUP_SCRIPT.replace("+[guid]::NewGuid().ToString('N')", "")],
+  ["a folder outside the project", CLEANUP_SCRIPT.replace("testes\\resultados", "..\\outro")],
+  ["a variable that changes", CLEANUP_SCRIPT.replace("try {", "$dir=Get-Item 'src'\ntry {")],
+  ["a different current folder", CLEANUP_SCRIPT.replace("$dir=", "Set-Location 'C:\\'\n$dir=")],
+  [
+    "a link to another folder",
+    CLEANUP_SCRIPT.replace("try {", "New-Item -ItemType Junction -Path x -Target C:\\\ntry {"),
+  ],
+  ["a git reset", `git reset --hard\n${CLEANUP_SCRIPT}`],
+  ["no deletion", "npm install"],
+])("still asks the user about %s", (_name, script) => {
+  expect(cleanup(script)).toBe(false);
+});
+
+it("still asks when the command runs outside the project or in an unknown folder", () => {
+  expect(cleanup(CLEANUP_SCRIPT, "C:\\projetos\\outro")).toBe(false);
+  expect(cleanup(CLEANUP_SCRIPT, null)).toBe(false);
 });

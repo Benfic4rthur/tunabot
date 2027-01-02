@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.23] - 2027-01-01
+
+### Changed
+
+- **Menos pedidos de permissão:** quando um agente apaga só a pasta temporária que o mesmo comando criou dentro do projeto, o TunaBot permite sozinho. Qualquer outra exclusão continua pedindo sua permissão.
+
 ## [0.113.22] - 2027-01-01
 
 ### Changed

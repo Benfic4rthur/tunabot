@@ -44,6 +44,7 @@ import { applyTaskMarks, readChecklist, type TaskMark } from "../backend/jobs/jo
 import type { OpenBotLiveBridge, OpenBotTurnResult } from "../backend/jobs/job-executor";
 import { describePermission } from "../backend/jobs/job-permission";
 import { QuotaExhaustedError } from "../backend/jobs/job-quota-wait";
+import { onlyCleansOwnTemporaryFolder } from "../backend/jobs/job-temporary-cleanup";
 import { canConfineProcesses } from "../backend/process-confinement";
 import type { AgentFolders } from "./agent-folders";
 import { BACKGROUND_TASK_DONE, hideBackgroundTaskOutput } from "./background-task-output";
@@ -1140,16 +1141,26 @@ export function createOpenBotLiveBridge(
 
         const onEvent = (event: AgentEvent) => {
           if (event.type === "approval" && event.approval.agentId === activeAgentId) {
-            const { requestId } = event.approval;
+            const { approval } = event;
+            const { requestId } = approval;
+            const askUser = () => {
+              const id = randomUUID();
+              permissions.set(id, requestId);
+              waiting.set(requestId, describePermission(id, label, approval));
+              markActivity();
+              reportPermissions();
+            };
             if (input.disposable) {
               void respond(requestId, false);
               return;
             }
-            const id = randomUUID();
-            permissions.set(id, requestId);
-            waiting.set(requestId, describePermission(id, label, event.approval));
-            markActivity();
-            reportPermissions();
+            if (onlyCleansOwnTemporaryFolder(approval, input.projectPath)) {
+              void respond(requestId, true).then((accepted) => {
+                if (!accepted) askUser();
+              });
+              return;
+            }
+            askUser();
             return;
           }
           if (event.type === "agent-input-resolved" && event.kind === "approval") {

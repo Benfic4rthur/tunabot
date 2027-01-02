@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.23",
+    date: "01/01/2027",
+    items: [
+      "O TunaBot permite sozinho a limpeza da pasta temporária que o próprio teste criou. Outras exclusões continuam pedindo sua permissão.",
+    ],
+  },
+  {
     version: "0.113.22",
     date: "01/01/2027",
     items: [
