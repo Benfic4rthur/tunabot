@@ -192,6 +192,7 @@ it("always-allow accepts current and waiting permissions and stays saved after r
     permissions: null,
   });
   const answers: Array<[string, boolean]> = [];
+  const reevaluated: Array<string | undefined> = [];
   let releaseTurn = () => {};
   const jobs = new JobService({
     dbPath,
@@ -206,8 +207,12 @@ it("always-allow accepts current and waiting permissions and stays saved after r
         })),
       answerPermission: async (id, allow) => {
         answers.push([id, allow]);
-        if (answers.length >= 2) releaseTurn();
         return true;
+      },
+      reevaluateWaitingPermissions: async (skipId) => {
+        reevaluated.push(skipId);
+        if (skipId !== "pedido-b") answers.push(["pedido-b", true]);
+        releaseTurn();
       },
       runIsolatedProviderTurn: async ({ role, onPermissions }) => {
         if (role !== "implement") return { agentId: role, replyText: "Veredicto: Aprovado. Feito." };
@@ -236,10 +241,15 @@ it("always-allow accepts current and waiting permissions and stays saved after r
   const updated = await jobs.answerPermission({ jobId, permissionId: "pedido-a", allow: true, allowAlways: true });
   expect(updated.autoApproveAgentPermissions).toBe(true);
   await jobs.waitForIdle(jobId);
+  expect(reevaluated).toEqual(["pedido-a"]);
   expect(answers).toEqual([
     ["pedido-a", true],
     ["pedido-b", true],
   ]);
+
+  jobs.setAutoApproveAgentPermissions(false);
+  expect(jobs.setAutoApproveAgentPermissions(true)).toBe(true);
+  expect(reevaluated).toEqual(["pedido-a", undefined]);
 
   jobs.dispose();
   const reopened = new JobService({ dbPath });

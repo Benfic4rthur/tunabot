@@ -821,6 +821,7 @@ export function createOpenBotLiveBridge(
 ): OpenBotLiveBridge {
   const workers = new Map<string, string>();
   const permissions = new Map<string, AgentApproval["requestId"]>();
+  const reevaluators = new Set<(skipPermissionId?: string) => Promise<void>>();
   const respond = (requestId: AgentApproval["requestId"], allow: boolean) =>
     runCauseEffect(service.respondToApproval({ requestId, decision: allow ? "accept" : "decline" })).then(
       () => true,
@@ -869,6 +870,11 @@ export function createOpenBotLiveBridge(
     async answerPermission(permissionId, allow) {
       const requestId = permissions.get(permissionId);
       return requestId === undefined ? false : respond(requestId, allow);
+    },
+    async reevaluateWaitingPermissions(skipPermissionId) {
+      for (const reevaluate of [...reevaluators]) {
+        await reevaluate(skipPermissionId);
+      }
     },
     async tellWorker(jobId, text) {
       const agentId = workers.get(jobId);
@@ -1166,8 +1172,8 @@ export function createOpenBotLiveBridge(
           limitTimer = setTimeout(warnTime, TIME_LIMIT_REPEAT_MS);
         };
         let limitTimer = input.timeLimitMinutes ? setTimeout(warnTime, input.timeLimitMinutes * 60_000) : undefined;
-        const waiting = new Map<AgentApproval["requestId"], JobPermission>();
-        const reportPermissions = () => input.onPermissions?.([...waiting.values()]);
+        const waiting = new Map<AgentApproval["requestId"], { permission: JobPermission; approval: AgentApproval }>();
+        const reportPermissions = () => input.onPermissions?.([...waiting.values()].map((entry) => entry.permission));
         let hasTaskList = Boolean(input.hasSavedTaskList);
         let taskListNudges = 0;
         let taskListTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1253,80 +1259,99 @@ export function createOpenBotLiveBridge(
           lastFailureCause = failure.causeCode;
         };
 
+        const setWaitingCard = (approval: AgentApproval, reason?: string | null, existingId?: string) => {
+          const { requestId } = approval;
+          const id = existingId ?? waiting.get(requestId)?.permission.id ?? randomUUID();
+          permissions.set(id, requestId);
+          waiting.set(requestId, {
+            permission: describePermission(id, label, approval, reason),
+            approval,
+          });
+          stopTaskListNudge();
+          markActivity();
+          reportPermissions();
+        };
+
+        const handleApproval = async (approval: AgentApproval, existingId?: string): Promise<void> => {
+          const { requestId } = approval;
+          if (input.disposable) {
+            await respond(requestId, false);
+            return;
+          }
+          if (input.isAutoApproveEnabled?.() !== true) {
+            if (onlyCleansOwnTemporaryFolder(approval, input.projectPath)) {
+              if (!(await respond(requestId, true)) && !settled && !input.signal.aborted) {
+                setWaitingCard(approval, undefined, existingId);
+              }
+              return;
+            }
+            setWaitingCard(approval, undefined, existingId);
+            return;
+          }
+          const isolation = checkAgentIsolation(
+            activeAgentId,
+            input.providerId,
+            input.projectPath,
+            Boolean(input.protectedWorkspace),
+          );
+          if (!isolation.active) {
+            setWaitingCard(approval, isolation.reason, existingId);
+            return;
+          }
+          const outside = outsideProjectPaths(approval, input.projectPath);
+          const described = describePermission("", label, approval);
+          const respondAutomatically = async (allow: boolean, steerNotice?: string): Promise<void> => {
+            const answered = await respondWithRetry(requestId, allow);
+            if (answered) {
+              input.onAutoPermission?.({
+                allow,
+                title: described.title,
+                detail: described.detail,
+              });
+              if (steerNotice && !settled && !input.signal.aborted) {
+                void steerIntoTurn(service, activeAgentId, steerNotice).catch(() => false);
+              }
+              return;
+            }
+            if (!settled && !input.signal.aborted) {
+              setWaitingCard(approval, AUTO_PERMISSION_RETRY_FAILED_REASON, existingId);
+            }
+          };
+          if (outside.length > 0) {
+            await respondAutomatically(false, OUTSIDE_PROJECT_PERMISSION_NOTICE);
+            return;
+          }
+          const hasProjectScopedPermissions =
+            approval.kind === "permissions" &&
+            ((approval.permissions?.fileSystem.read.length ?? 0) > 0 ||
+              (approval.permissions?.fileSystem.write.length ?? 0) > 0);
+          if (approval.kind === "command" || approval.kind === "file-change" || hasProjectScopedPermissions) {
+            await respondAutomatically(true);
+            return;
+          }
+          setWaitingCard(approval, undefined, existingId);
+        };
+
+        const reevaluateWaiting = async (skipPermissionId?: string): Promise<void> => {
+          for (const entry of [...waiting.values()]) {
+            if (settled || input.signal.aborted) return;
+            if (entry.permission.id === skipPermissionId) continue;
+            if (!waiting.has(entry.approval.requestId)) continue;
+            await handleApproval(entry.approval, entry.permission.id);
+          }
+        };
+        reevaluators.add(reevaluateWaiting);
+
         const onEvent = (event: AgentEvent) => {
           if (event.type === "approval" && event.approval.agentId === activeAgentId) {
-            const { approval } = event;
-            const { requestId } = approval;
-            const askUser = (reason?: string | null) => {
-              const id = randomUUID();
-              permissions.set(id, requestId);
-              waiting.set(requestId, describePermission(id, label, approval, reason));
-              stopTaskListNudge();
-              markActivity();
-              reportPermissions();
-            };
-            if (input.disposable) {
-              void respond(requestId, false);
-              return;
-            }
-            if (input.isAutoApproveEnabled?.() !== true) {
-              if (onlyCleansOwnTemporaryFolder(approval, input.projectPath)) {
-                void respond(requestId, true).then((accepted) => {
-                  if (!accepted) askUser();
-                });
-                return;
-              }
-              askUser();
-              return;
-            }
-            const isolation = checkAgentIsolation(
-              activeAgentId,
-              input.providerId,
-              input.projectPath,
-              Boolean(input.protectedWorkspace),
-            );
-            if (!isolation.active) {
-              askUser(isolation.reason);
-              return;
-            }
-            const outside = outsideProjectPaths(approval, input.projectPath);
-            const described = describePermission("", label, approval);
-            const respondAutomatically = (allow: boolean, steerNotice?: string) => {
-              void respondWithRetry(requestId, allow).then((answered) => {
-                if (answered) {
-                  input.onAutoPermission?.({
-                    allow,
-                    title: described.title,
-                    detail: described.detail,
-                  });
-                  if (steerNotice && !settled && !input.signal.aborted) {
-                    void steerIntoTurn(service, activeAgentId, steerNotice).catch(() => false);
-                  }
-                  return;
-                }
-                if (!settled && !input.signal.aborted) askUser(AUTO_PERMISSION_RETRY_FAILED_REASON);
-              });
-            };
-            if (outside.length > 0) {
-              respondAutomatically(false, OUTSIDE_PROJECT_PERMISSION_NOTICE);
-              return;
-            }
-            const hasProjectScopedPermissions =
-              approval.kind === "permissions" &&
-              ((approval.permissions?.fileSystem.read.length ?? 0) > 0 ||
-                (approval.permissions?.fileSystem.write.length ?? 0) > 0);
-            if (approval.kind === "command" || approval.kind === "file-change" || hasProjectScopedPermissions) {
-              respondAutomatically(true);
-              return;
-            }
-            askUser();
+            void handleApproval(event.approval);
             return;
           }
           if (event.type === "agent-input-resolved" && event.kind === "approval") {
             const answered = waiting.get(event.requestId);
             if (!answered) return;
             waiting.delete(event.requestId);
-            permissions.delete(answered.id);
+            permissions.delete(answered.permission.id);
             markActivity();
             if (waiting.size === 0)
               armTaskListNudge(taskListNudges === 0 ? TASK_LIST_FIRST_NUDGE_MS : TASK_LIST_SECOND_NUDGE_MS);
@@ -1408,12 +1433,13 @@ export function createOpenBotLiveBridge(
         };
 
         const cleanup = () => {
+          reevaluators.delete(reevaluateWaiting);
           quotaWatch?.end();
           clearTimeout(timer);
           clearTimeout(nudgeTimer);
           stopTaskListNudge();
           clearTimeout(limitTimer);
-          for (const { id } of waiting.values()) permissions.delete(id);
+          for (const { permission } of waiting.values()) permissions.delete(permission.id);
           if (waiting.size > 0) {
             waiting.clear();
             reportPermissions();

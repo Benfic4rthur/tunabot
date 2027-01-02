@@ -43,6 +43,7 @@ function createFakeEnvironment(options?: {
   emitUsageChanged?: AccountUsage;
   holdOnSend?: boolean;
   keepsWorking?: boolean;
+  keepsAllWorking?: boolean;
   refusesNotices?: boolean;
   failOnlyOnSendIndex?: number;
   assistantReplies?: Array<{ text: string; itemType?: string }>;
@@ -307,9 +308,9 @@ function createFakeEnvironment(options?: {
         createdAt: new Date().toISOString(),
         status: "completed",
       });
-      if (options?.keepsWorking && sendCount === 1) {
-        const turn = { agentId: input.agentId, threadId: "thread_1", turnId: "turn_1" };
-        currentRuntime = { ...currentRuntime, activeTurns: [turn] };
+      if ((options?.keepsWorking && sendCount === 1) || options?.keepsAllWorking) {
+        const turn = { agentId: input.agentId, threadId: `thread_${sendCount}`, turnId: `turn_${sendCount}` };
+        currentRuntime = { ...currentRuntime, activeTurns: [...currentRuntime.activeTurns, turn] };
         queueMicrotask(() => emitter.emit("event", { type: "turn-started", ...turn }));
         return Effect.succeed({
           messageId: userId,
@@ -2197,5 +2198,186 @@ describe("automatic agent permission approval", () => {
     expect(dispCards).toEqual([]);
     dispController.abort();
     await dispTurn;
+  });
+
+  it("applies the same rules to waiting permissions when clicking always-allow: clicked accepted, inside accepted, outside declined and steered, unisolated kept with reason", async () => {
+    const env = createFakeEnvironment({ keepsAllWorking: true });
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    let autoApprove = false;
+    const isolatedCards: JobPermission[][] = [];
+    const unisolatedCards: JobPermission[][] = [];
+    const logged: Array<{ allow: boolean; title: string; detail: string | null }> = [];
+    const isolatedController = new AbortController();
+    const unisolatedController = new AbortController();
+
+    const isolatedTurn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        jobId: "job_isolated",
+        isAutoApproveEnabled: () => autoApprove,
+        onPermissions: (waiting) => isolatedCards.push(waiting),
+        onAutoPermission: (entry) => logged.push(entry),
+        signal: isolatedController.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+
+    const unisolatedTurn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        jobId: "job_unisolated",
+        protectedWorkspace: false,
+        isAutoApproveEnabled: () => autoApprove,
+        onPermissions: (waiting) => unisolatedCards.push(waiting),
+        onAutoPermission: (entry) => logged.push(entry),
+        signal: unisolatedController.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(2));
+
+    emitApproval(env, { requestId: 50, agentId: "agent_1", kind: "command", command: "npm test" });
+    emitApproval(env, { requestId: 51, agentId: "agent_1", kind: "command", command: "npm run build" });
+    emitApproval(env, {
+      requestId: 52,
+      agentId: "agent_1",
+      kind: "file-change",
+      command: null,
+      grantRoot: "C:\\temp\\other-project\\secret.txt",
+    });
+    emitApproval(env, { requestId: 53, agentId: "agent_2", kind: "command", command: "npm run lint" });
+
+    await vi.waitFor(() => expect(isolatedCards.at(-1)?.length).toBe(3));
+    await vi.waitFor(() => expect(unisolatedCards.at(-1)?.length).toBe(1));
+    expect(env.permissionAnswers).toEqual([]);
+
+    const clickedId = isolatedCards.at(-1)?.[0]?.id ?? "";
+    expect(await bridge.answerPermission?.(clickedId, true)).toBe(true);
+    autoApprove = true;
+    await bridge.reevaluateWaitingPermissions?.(clickedId);
+
+    await vi.waitFor(() => expect(env.permissionAnswers).toHaveLength(3));
+    expect(env.permissionAnswers).toEqual([
+      { requestId: 50, decision: "accept" },
+      { requestId: 51, decision: "accept" },
+      { requestId: 52, decision: "decline" },
+    ]);
+    await vi.waitFor(() => expect(env.notices).toHaveLength(1));
+    expect(env.notices[0]).toContain("fora do projeto");
+    expect(isolatedCards.at(-1)).toEqual([]);
+    expect(unisolatedCards.at(-1)).toHaveLength(1);
+    expect(unisolatedCards.at(-1)?.[0]?.detail).toBe("npm run lint");
+    expect(unisolatedCards.at(-1)?.[0]?.reason).toContain("isolamento");
+    expect(logged).toHaveLength(2);
+    expect(logged.map((entry) => entry.allow)).toEqual([true, false]);
+
+    isolatedController.abort();
+    unisolatedController.abort();
+    await Promise.all([isolatedTurn, unisolatedTurn]);
+  });
+
+  it("applies the same rules to waiting permissions when enabling from settings: inside accepted, outside declined and steered, unisolated kept with reason", async () => {
+    const env = createFakeEnvironment({ keepsAllWorking: true });
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    let autoApprove = false;
+    const isolatedCards: JobPermission[][] = [];
+    const unisolatedCards: JobPermission[][] = [];
+    const logged: Array<{ allow: boolean; title: string; detail: string | null }> = [];
+    const isolatedController = new AbortController();
+    const unisolatedController = new AbortController();
+
+    const isolatedTurn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        jobId: "job_settings_isolated",
+        isAutoApproveEnabled: () => autoApprove,
+        onPermissions: (waiting) => isolatedCards.push(waiting),
+        onAutoPermission: (entry) => logged.push(entry),
+        signal: isolatedController.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+
+    const unisolatedTurn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        jobId: "job_settings_unisolated",
+        protectedWorkspace: false,
+        isAutoApproveEnabled: () => autoApprove,
+        onPermissions: (waiting) => unisolatedCards.push(waiting),
+        onAutoPermission: (entry) => logged.push(entry),
+        signal: unisolatedController.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(2));
+
+    emitApproval(env, { requestId: 60, agentId: "agent_1", kind: "command", command: "npm test" });
+    emitApproval(env, {
+      requestId: 61,
+      agentId: "agent_1",
+      kind: "permissions",
+      command: null,
+      permissions: { fileSystem: { read: [], write: ["C:\\temp\\outside-dir"] }, network: false },
+    });
+    emitApproval(env, { requestId: 62, agentId: "agent_2", kind: "command", command: "npm run lint" });
+
+    await vi.waitFor(() => expect(isolatedCards.at(-1)?.length).toBe(2));
+    await vi.waitFor(() => expect(unisolatedCards.at(-1)?.length).toBe(1));
+
+    autoApprove = true;
+    await bridge.reevaluateWaitingPermissions?.();
+
+    await vi.waitFor(() => expect(env.permissionAnswers).toHaveLength(2));
+    expect(env.permissionAnswers).toEqual([
+      { requestId: 60, decision: "accept" },
+      { requestId: 61, decision: "decline" },
+    ]);
+    await vi.waitFor(() => expect(env.notices).toHaveLength(1));
+    expect(env.notices[0]).toContain("fora do projeto");
+    expect(isolatedCards.at(-1)).toEqual([]);
+    expect(unisolatedCards.at(-1)).toHaveLength(1);
+    expect(unisolatedCards.at(-1)?.[0]?.detail).toBe("npm run lint");
+    expect(unisolatedCards.at(-1)?.[0]?.reason).toContain("isolamento");
+    expect(logged).toHaveLength(2);
+    expect(logged.map((entry) => entry.allow)).toEqual([true, false]);
+
+    isolatedController.abort();
+    unisolatedController.abort();
+    await Promise.all([isolatedTurn, unisolatedTurn]);
+  });
+
+  it("still accepts the clicked unisolated permission when clicking always-allow while keeping another unisolated permission on screen", async () => {
+    const env = createFakeEnvironment({ keepsWorking: true });
+    const bridge = createOpenBotLiveBridge(env.service, env.folders);
+    let autoApprove = false;
+    const cards: JobPermission[][] = [];
+    const controller = new AbortController();
+
+    const turn = bridge
+      .runIsolatedProviderTurn({
+        ...baseWork,
+        protectedWorkspace: false,
+        isAutoApproveEnabled: () => autoApprove,
+        onPermissions: (waiting) => cards.push(waiting),
+        signal: controller.signal,
+      })
+      .catch(() => null);
+    await vi.waitFor(() => expect(env.sentPrompts).toHaveLength(1));
+
+    emitApproval(env, { requestId: 70, kind: "command", command: "npm test" });
+    emitApproval(env, { requestId: 71, kind: "command", command: "npm run build" });
+    await vi.waitFor(() => expect(cards.at(-1)?.length).toBe(2));
+
+    const clickedId = cards.at(-1)?.[0]?.id ?? "";
+    expect(await bridge.answerPermission?.(clickedId, true)).toBe(true);
+    autoApprove = true;
+    await bridge.reevaluateWaitingPermissions?.(clickedId);
+
+    expect(env.permissionAnswers).toEqual([{ requestId: 70, decision: "accept" }]);
+    expect(cards.at(-1)).toHaveLength(1);
+    expect(cards.at(-1)?.[0]?.detail).toBe("npm run build");
+    expect(cards.at(-1)?.[0]?.reason).toContain("isolamento");
+
+    controller.abort();
+    await turn;
   });
 });

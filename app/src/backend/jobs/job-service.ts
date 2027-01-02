@@ -461,7 +461,7 @@ export class JobService {
   setAutoApproveAgentPermissions(enabled: boolean): boolean {
     const saved = saveAutoApproveAgentPermissions(this.db.db, enabled, this.#now());
     this.#emit({ type: "workspace-updated" });
-    if (saved) void this.#acceptWaitingPermissions().catch(() => undefined);
+    if (saved) void this.#liveExecutor?.reevaluateWaitingPermissions?.().catch(() => undefined);
     return saved;
   }
 
@@ -5392,36 +5392,11 @@ export class JobService {
     });
     if (allow && allowAlways) {
       saveAutoApproveAgentPermissions(this.db.db, true, this.#now());
-      await this.#acceptWaitingPermissions(permissionId);
+      await this.#liveExecutor?.reevaluateWaitingPermissions?.(permissionId);
       this.#emit({ type: "workspace-updated", jobId });
     }
     this.#emit({ type: "job-updated", jobId });
     return this.getJob(jobId);
-  }
-
-  async #acceptWaitingPermissions(skipPermissionId?: string): Promise<void> {
-    for (const [waitingJobId, list] of [...this.#permissions.entries()]) {
-      const waitingJob = this.db.getJobSummary(waitingJobId);
-      if (!waitingJob) continue;
-      const executor = this.#executorFor(waitingJob.executionMode);
-      const actor = this.#stageProvider(waitingJob);
-      for (const pending of [...list]) {
-        if (pending.id === skipPermissionId || pending.reason) continue;
-        const ok = await executor.answerPermission?.(pending.id, true).catch(() => false);
-        if (!ok || this.#disposed) continue;
-        this.db.appendTimelineEvent({
-          jobId: waitingJobId,
-          kind: "agent_action",
-          actor,
-          stage: waitingJob.currentStage,
-          title: "Permissão aceita automaticamente",
-          body: [pending.title, pending.detail].filter(Boolean).join("\n\n"),
-          metadata: { autoPermission: true, allowed: true },
-          createdAt: this.#now(),
-        });
-        this.#emit({ type: "job-updated", jobId: waitingJobId });
-      }
-    }
   }
 
   async #orderPause(job: JobSummary, askedAt: number): Promise<void> {

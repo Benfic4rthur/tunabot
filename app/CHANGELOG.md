@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.113.27] - 2027-01-01
+
+### Fixed
+
+- **Permissões pendentes ao ligar a aprovação automática:** ao ligar a opção nas configurações ou clicar em **Permitir sempre**, cada pedido pendente agora passa pela mesma regra dos pedidos novos — aceita o que está dentro do projeto com isolamento ativo, recusa e avisa o agente quando pede pasta fora do projeto, e mantém o cartão na tela com o motivo quando não há isolamento. O pedido em que você clicou continua aceito por ser sua escolha direta.
+
 ## [0.113.26] - 2027-01-01
 
 ### Added

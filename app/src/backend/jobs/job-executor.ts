@@ -195,6 +195,7 @@ export interface JobStageExecutor {
   answerQuestion?(ctx: JobStageContext, prompt: string): Promise<string>;
   tellWorker?(jobId: string, text: string): Promise<boolean>;
   answerPermission?(permissionId: string, allow: boolean): Promise<boolean>;
+  reevaluateWaitingPermissions?(skipPermissionId?: string): Promise<void>;
 }
 
 export interface LocalSandboxExecutorOptions {
@@ -635,6 +636,7 @@ export interface OpenBotLiveBridge {
   getAvailableModels?(): JobModelOption[];
   tellWorker?(jobId: string, text: string): Promise<boolean>;
   answerPermission?(permissionId: string, allow: boolean): Promise<boolean>;
+  reevaluateWaitingPermissions?(skipPermissionId?: string): Promise<void>;
   runIsolatedProviderTurn(input: {
     jobId: string;
     role: JobWorkflowRole;
@@ -753,6 +755,10 @@ export class OpenBotLiveStageExecutor implements JobStageExecutor {
 
   async answerPermission(permissionId: string, allow: boolean): Promise<boolean> {
     return (await this.#bridge.answerPermission?.(permissionId, allow)) ?? false;
+  }
+
+  async reevaluateWaitingPermissions(skipPermissionId?: string): Promise<void> {
+    await this.#bridge.reevaluateWaitingPermissions?.(skipPermissionId);
   }
 
   answerQuestion(ctx: JobStageContext, prompt: string): Promise<string> {

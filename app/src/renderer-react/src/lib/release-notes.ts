@@ -6,6 +6,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.113.27",
+    date: "01/01/2027",
+    items: [
+      "Ao ligar a aprovação automática nas configurações ou clicar em Permitir sempre, os pedidos que já estavam esperando agora passam pelas mesmas regras de isolamento e pasta do projeto dos pedidos novos.",
+    ],
+  },
+  {
     version: "0.113.26",
     date: "01/01/2027",
     items: [
